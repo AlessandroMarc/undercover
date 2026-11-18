@@ -91,7 +91,89 @@ test("the instructions are there to read and not to edit", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("link", { name: "Agent instructions" }).click();
   await expect(
-    page.getByRole("heading", { name: "UnderCover Agent instructions" }),
+    page.getByRole("heading", { name: "Running the queue" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Working a claim" }),
   ).toBeVisible();
   await expect(page.getByRole("textbox")).toHaveCount(0);
+});
+
+test("the queue page shows the run's to-do list as it changes", async ({
+  page,
+  request,
+}) => {
+  const run = (await (
+    await request.post("/api/runs", { data: { cap: 3 } })
+  ).json()) as { run_id: number };
+  const path = `/api/runs/${String(run.run_id)}`;
+  await request.put(`${path}/todos`, {
+    data: {
+      todos: [
+        { content: "CLM-1011 trip delay", status: "in_progress" },
+        { content: "CLM-1012 baggage", status: "todo" },
+      ],
+    },
+  });
+
+  await page.goto("/");
+  const panel = page.locator("section", { hasText: "Latest run" });
+  await expect(panel.getByText("CLM-1011 trip delay")).toBeVisible();
+  await expect(panel.getByText("0 of 2 done.")).toBeVisible();
+
+  await request.put(`${path}/todos`, {
+    data: {
+      todos: [
+        { content: "CLM-1011 trip delay", status: "done" },
+        { content: "CLM-1012 baggage", status: "left_for_handler" },
+      ],
+    },
+  });
+  await expect(panel.getByText("1 of 2 done.")).toBeVisible({
+    timeout: 10_000,
+  });
+  await request.post(`${path}/finish`, {
+    data: { status: "finished", summary: "Two claims worked." },
+  });
+  await expect(panel.getByText("Two claims worked.")).toBeVisible({
+    timeout: 10_000,
+  });
+  await expect(panel.getByText("Finished")).toBeVisible();
+});
+
+test("a claim shows the sections the agent read", async ({ page, request }) => {
+  await post(request, "CLM-1003/start", {});
+  for (const text of [
+    "Claims manual, 10. Meals without receipts",
+    "Policy wording, 3. Trip Delay",
+  ]) {
+    await post(request, "CLM-1003/steps", { kind: "read", text });
+  }
+
+  await page.goto("/#/claims/CLM-1003");
+  const panel = page.locator("section", { hasText: "Sections read" });
+  await expect(
+    panel.getByText("Claims manual, 10. Meals without receipts"),
+  ).toBeVisible();
+  await expect(panel.getByText("Policy wording, 3. Trip Delay")).toBeVisible();
+});
+
+test("a claim that fails twice is left for a handler", async ({
+  page,
+  request,
+}) => {
+  for (const reason of ["timeout", "bad reply"]) {
+    await post(request, "CLM-1005/start", {});
+    await post(request, "CLM-1005/failure", { reason });
+  }
+  expect((await post(request, "CLM-1005/start", {})).status()).toBe(409);
+
+  await page.goto("/");
+  const row = page.getByRole("row", { name: /CLM-1005/ });
+  await expect(row.getByText("Left for a handler")).toBeVisible();
+
+  await page.goto("/#/claims/CLM-1005");
+  await expect(
+    page.getByText(/could not finish this claim.*Attempt 2 failed: bad reply/),
+  ).toBeVisible();
 });

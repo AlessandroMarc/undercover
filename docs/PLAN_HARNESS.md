@@ -157,12 +157,12 @@ Proves it together and leaves the repo documented.
 
 Success criteria:
 
-- [ ] `npm run e2e` passes, with the new scenarios and the old ones. The run uses its own database, not `backend/undercover.db`.
-- [ ] `docs/SPEC.md`, `docs/TECH_STACK.md` and `docs/STATUS.md` describe the product as it now is, and `docs/PLAN_HARNESS.md` has every box ticked.
-- [ ] After reseeding, `npm run agent -- --limit 5` works five claims on `deepseek/deepseek-v4.1-flash`. In the dashboard I see the to-do list fill in and tick off, each claim's steps including the sections read, and the run's summary at the end. The other 20 claims are still `waiting`, and none is `in_progress`.
-- [ ] No claim from that run has more than one decision or one payment, and the check for missed claims did not refuse at the end (or, if it did, the agent then worked the claim it named).
-- [ ] `npm run agent -- CLM-1001` on a waiting claim still works that one claim without the queue agent.
-- [ ] `npm run check` passes in full: ruff, pyright, pytest at 80% or more coverage, Prettier, ESLint, `tsc`, vitest at 80% or more coverage, and Playwright.
+- [x] `npm run e2e` passes, with the new scenarios and the old ones. The run uses its own database, not `backend/undercover.db`.
+- [x] `docs/SPEC.md`, `docs/TECH_STACK.md` and `docs/STATUS.md` describe the product as it now is, and `docs/PLAN_HARNESS.md` has every box ticked.
+- [x] After reseeding, `npm run agent -- --limit 5` works five claims on `deepseek/deepseek-v4.1-flash`. In the dashboard I see the to-do list fill in and tick off, each claim's steps including the sections read, and the run's summary at the end. The other 20 claims are still `waiting`, and none is `in_progress`.
+- [x] No claim from that run has more than one decision or one payment, and the check for missed claims did not refuse at the end (or, if it did, the agent then worked the claim it named).
+- [x] `npm run agent -- CLM-1001` on a waiting claim still works that one claim without the queue agent.
+- [x] `npm run check` passes in full: ruff, pyright, pytest at 80% or more coverage, Prettier, ESLint, `tsc`, vitest at 80% or more coverage, and Playwright.
 - [ ] `git status` is clean after the final commit, no commit used `--no-verify`, and nothing was pushed.
 
 ## After the plan is approved
