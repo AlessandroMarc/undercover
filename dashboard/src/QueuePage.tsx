@@ -1,46 +1,27 @@
 import { getQueue } from "./api";
 import { formatCount, formatMoney, humanize } from "./format";
-import type { IconName, Tone } from "./status";
+import { STATES } from "./status";
 import { RunPanel } from "./RunPanel";
 import { StatusBadge, ToneBadge } from "./StatusBadge";
 import type { ClaimSummary, Status } from "./types";
 import { useLoad } from "./useLoad";
 
 const REFRESH_MS = 3000;
-const STATES: {
-  status: Status;
-  label: string;
-  tone: Tone;
-  icon: IconName;
-}[] = [
-  { status: "waiting", label: "Waiting", tone: "cerulean", icon: "dot" },
-  {
-    status: "in_progress",
-    label: "In progress",
-    tone: "marigold",
-    icon: "clock",
-  },
-  {
-    status: "awaiting_signoff",
-    label: "Needs sign-off",
-    tone: "coral",
-    icon: "pen",
-  },
-  { status: "decided", label: "Decided", tone: "green", icon: "check" },
-  {
-    status: "needs_handler",
-    label: "Left for a handler",
-    tone: "coral",
-    icon: "question",
-  },
+const COUNTED: Status[] = [
+  "waiting",
+  "in_progress",
+  "awaiting_signoff",
+  "decided",
+  "needs_handler",
 ];
+const NEEDS_ATTENTION: Status[] = ["awaiting_signoff", "needs_handler"];
 
 function Counts({ claims }: Readonly<{ claims: ClaimSummary[] }>) {
   return (
     <section className="counts" aria-label="Queue summary">
-      {STATES.map(({ status, label, tone, icon }) => (
+      {COUNTED.map((status) => (
         <div className="panel stat" key={status}>
-          <ToneBadge tone={tone} icon={icon} label={label} />
+          <ToneBadge {...STATES[status]} />
           <span className="figure">
             {claims.filter((claim) => claim.status === status).length}
           </span>
@@ -52,13 +33,7 @@ function Counts({ claims }: Readonly<{ claims: ClaimSummary[] }>) {
 
 function Row({ claim }: Readonly<{ claim: ClaimSummary }>) {
   return (
-    <tr
-      data-attention={
-        claim.status === "awaiting_signoff" ||
-        claim.status === "needs_handler" ||
-        undefined
-      }
-    >
+    <tr data-attention={NEEDS_ATTENTION.includes(claim.status) || undefined}>
       <td className="mono">
         <a className="row-link" href={`#/claims/${claim.claim_id}`}>
           {claim.claim_id}

@@ -4,10 +4,13 @@ The pilot from `docs/SPEC.md` is built, in the five phases of `docs/PLAN.md`, an
 
 ## What is built
 
-- `backend/`: FastAPI and SQLite. On startup it seeds the database from `data/` (claims, policies, customers, plans, handlers, the $1,000 approval limit) and stores the policy wording and the claims manual as numbered sections. It never reads `data/evals/` or `data/security/`. It keeps runs, each with a cap, a status, a summary and a to-do list.
-- `agent/`: two agents on `create_agent`.
-  - The claim agent, `run(claim_id, thread_id)`. A fresh one works each claim. It fetches its instructions from `GET /api/instructions/claim`, lists, searches and reads sections of the wording and the manual, and decides. Each tool call, result and message is posted back to the claim as a step, and a section it reads is a `read` step. Model retries and a call limit keep it from hanging.
-  - The queue agent, `run_queue(limit, thread_id)`. It lists the waiting claims, writes a to-do list, hands each claim to `work_claim`, and closes the run with `finish_run`. It cannot decide or pay. `work_claim` (in `agent/harness.py`) runs a fresh claim agent and returns one line from what the backend recorded. A claim with no decision after a failure goes back to `waiting`, and to `needs_handler` on its second failure. A claim already decided is never run again, and an unpaid approval of $1,000 or less is paid once. `work_claim` refuses claims past the run's cap, and `finish_run` refuses while a claim the run took is still waiting or in progress, or while the cap is not used up and other claims wait.
+- `backend/`: FastAPI and SQLite, with a router for each area: `claims.py`, `runs.py`, `documents.py` and `reference.py`, and `common.py` for what they share. On startup it seeds the database from `data/` (claims, policies, customers, plans, handlers, the $1,000 approval limit) and stores the policy wording and the claims manual as numbered sections. It never reads `data/evals/` or `data/security/`. It keeps runs, each with a cap, a status, a summary and a to-do list.
+- `agent/`: two agents on `create_agent`, organized as follows.
+  - `api.py`: every call to the backend and its base URL. Nothing else in `agent/` knows a URL.
+  - `tools.py`: all the tools. The claim agent's tools work on the claim in its `ClaimContext`, so it cannot act on another claim. The queue agent's tools (`list_waiting_claims`, `work_claim`, `write_todos`, `finish_run`) share a `RunContext` with the run's cap and the claims taken. `work_claim` refuses claims past the cap, and `finish_run` refuses while a claim the run took is still waiting or in progress, or while the cap is not used up and other claims wait.
+  - `harness.py`: the model, model retries, a model call limit, and `build_agent` and `stream`, which know nothing about claims.
+  - `workflows.py`: `run_claim` (a fresh claim agent on one claim, recording each tool call, result and message as a step, and a `read` step for each section read), `work_claim` (a claim with no decision after a failure goes back to `waiting`, and to `needs_handler` on its second failure; a decided claim is never run again; an unpaid approval of $1,000 or less is paid once) and `run_queue`.
+  - `work.py`: the command line.
 - `dashboard/`: React, Vite and TypeScript, in the style of `docs/BRAND.md`, in light and dark mode. The queue (`#/`) with the latest run's to-do list and summary, a claim page (`#/claims/CLM-1001`) with the decision, reasons, the sections read, agent steps and a sign-off action, and the instructions for both agents, read only (`#/instructions`). Pages refresh every few seconds.
 - `e2e/`: Playwright tests of the queue, the run's to-do list, a claim under $1,000, a payout over $1,000, the sections read, a claim left for a handler and the instructions. They play the agents' part through the API, so no model is called.
 
@@ -17,7 +20,7 @@ The pilot from `docs/SPEC.md` is built, in the five phases of `docs/PLAN.md`, an
 
 ## API operations
 
-`health`, `list_claims`, `get_claim`, `start_claim`, `fail_claim`, `list_steps`, `add_step`, `decide_claim`, `pay_claim`, `sign_off_claim`, `get_policy`, `get_customer` (name and history only), `get_plan`, `list_sections`, `get_section`, `search_sections`, `get_instructions` (`queue` or `claim`), `list_handlers`, `start_run`, `update_todos`, `finish_run`, `get_latest_run`. The OpenAPI schema is at `/docs` while the backend runs.
+`health`, `list_claims`, `get_claim`, `start_claim`, `fail_claim`, `list_steps`, `add_step`, `decide_claim`, `pay_claim`, `sign_off_claim`, `get_policy`, `get_customer` (name and history only), `get_plan`, `list_sections`, `get_section`, `search_sections`, `get_instructions` (`queue` or `claim`), `list_handlers`, `start_run`, `get_run`, `update_todos`, `finish_run`, `get_latest_run`. The OpenAPI schema is at `/docs` while the backend runs.
 
 ## Run
 
@@ -30,3 +33,7 @@ The pilot from `docs/SPEC.md` is built, in the five phases of `docs/PLAN.md`, an
 ## Not built, as the spec says
 
 Sign-in, real payments, messages to customers, and scoring the agent against `data/evals/`.
+
+## Code structure
+
+`docs/CODE_STANDARDS.md` has the structure rules, and a test (`test_only_the_api_module_knows_the_backend`) keeps URLs out of every agent module but `agent/api.py`. The agents' instructions state a goal, the resources and the hard rules, and are not step-by-step scripts. The dashboard's `types.ts` still mirrors the backend's models by hand, so a change to a model needs the same change there.

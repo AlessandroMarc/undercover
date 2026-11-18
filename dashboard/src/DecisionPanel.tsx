@@ -2,7 +2,7 @@ import { useState } from "react";
 import { getHandlers, signOff } from "./api";
 import { formatDateTime, formatMoney } from "./format";
 import { StatusBadge } from "./StatusBadge";
-import type { Claim } from "./types";
+import type { Claim, Step } from "./types";
 import { useLoad } from "./useLoad";
 
 const LIMIT_NOTE =
@@ -104,12 +104,16 @@ function Outcome({
   );
 }
 
-function Undecided({ claim, note }: Readonly<{ claim: Claim; note?: string }>) {
+function Undecided({
+  claim,
+  steps,
+}: Readonly<{ claim: Claim; steps: Step[] }>) {
   if (claim.status === "needs_handler") {
+    const reason = steps.filter((step) => step.kind === "message").at(-1);
     return (
       <p>
         The agent could not finish this claim, so a handler needs to take it.
-        {note && ` ${note}`}
+        {reason && ` ${reason.text}`}
       </p>
     );
   }
@@ -122,11 +126,11 @@ function Undecided({ claim, note }: Readonly<{ claim: Claim; note?: string }>) {
 
 export function DecisionPanel({
   claim,
-  note,
+  steps,
   onSignedOff,
 }: Readonly<{
   claim: Claim;
-  note?: string;
+  steps: Step[];
   onSignedOff: () => void;
 }>) {
   return (
@@ -141,7 +145,7 @@ export function DecisionPanel({
       {claim.decision ? (
         <Outcome claim={claim} onSignedOff={onSignedOff} />
       ) : (
-        <Undecided claim={claim} note={note} />
+        <Undecided claim={claim} steps={steps} />
       )}
     </section>
   );

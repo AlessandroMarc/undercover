@@ -65,6 +65,14 @@ def test_the_latest_run_and_its_todo_list(client):
     assert client.put("/api/runs/99/todos", json={"todos": []}).status_code == 404
 
 
+def test_a_run_is_found_by_its_id_even_when_a_newer_one_exists(client):
+    first = client.post("/api/runs", json={"cap": 1}).json()["run_id"]
+    client.post("/api/runs", json={"cap": 2})
+    assert client.get(f"/api/runs/{first}").json()["cap"] == 1
+    assert client.get("/api/runs/latest").json()["cap"] == 2
+    assert client.get("/api/runs/99").status_code == 404
+
+
 def test_a_run_finishes_once(client):
     run_id = client.post("/api/runs", json={"cap": 1}).json()["run_id"]
     path = f"/api/runs/{run_id}/finish"

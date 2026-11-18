@@ -34,12 +34,7 @@ export function ClaimPage({ claimId }: Readonly<{ claimId: string }>) {
           <div className="column">
             <DecisionPanel
               claim={data.claim}
-              note={
-                data.claim.status === "needs_handler"
-                  ? data.steps.filter((step) => step.kind === "message").at(-1)
-                      ?.text
-                  : undefined
-              }
+              steps={data.steps}
               onSignedOff={reload}
             />
             <SectionsPanel steps={data.steps} />

@@ -163,7 +163,23 @@ Success criteria:
 - [x] No claim from that run has more than one decision or one payment, and the check for missed claims did not refuse at the end (or, if it did, the agent then worked the claim it named).
 - [x] `npm run agent -- CLM-1001` on a waiting claim still works that one claim without the queue agent.
 - [x] `npm run check` passes in full: ruff, pyright, pytest at 80% or more coverage, Prettier, ESLint, `tsc`, vitest at 80% or more coverage, and Playwright.
-- [ ] `git status` is clean after the final commit, no commit used `--no-verify`, and nothing was pushed.
+- [x] `git status` is clean after the final commit, no commit used `--no-verify`, and nothing was pushed.
+
+## Phase 7: Review fixes
+
+Added after `docs/HUMAN_REVIEW_HARNESS.md`. It found that the agent had 26 hard-coded API paths across three modules, two ways of calling the backend, modules that reached into `main` through an alias, tools spread over `main.py` and a function in the queue module, a `run_queue` function that did too much, and instructions written as step-by-step scripts.
+
+- `agent/api.py` for every backend call, `tools.py` for every tool with `ToolRuntime` and `context_schema`, `harness.py` for the model and the agent loop, `workflows.py` for the business rules, and `main.py` and `queue_agent.py` removed.
+- Instructions rewritten as goal, resources and rules.
+- The backend split into routers with named status constants, and the dashboard's duplicated state table and inline logic removed.
+- `docs/CODE_STANDARDS.md`, `docs/PROCESS.md` and `docs/STATUS.md` updated with structure rules and a structure review in every phase.
+
+Success criteria:
+
+- [x] No agent module but `agent/api.py` contains a URL or an `httpx` call (a test checks it), and no agent module imports another through an alias.
+- [x] The tools are all in `agent/tools.py`, and state reaches them through the runtime context.
+- [x] `npm run check` passes in full.
+- [ ] A live run capped at five claims works five claims on the new instructions. The first live run decided all five claims, but it was recorded as failed, because the run was judged by the latest run and a second run had started on the same backend. `run_queue` now asks for its own run by id (`get_run`), with a test, and the live run is to be repeated on a reseeded database.
 
 ## After the plan is approved
 

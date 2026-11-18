@@ -1,13 +1,13 @@
 """Work the claims: uv run -m agent.work [--limit N | CLAIM_ID ...]."""
 
 import argparse
+import sys
 from uuid import uuid4
 
 from langchain_core.language_models import BaseChatModel
 
-from agent.harness import work_claim
-from agent.main import ClaimError
-from agent.queue_agent import RunFailed, run_queue
+from agent import api
+from agent.workflows import RunFailed, run_queue, work_claim
 
 
 def positive(text: str) -> int:
@@ -30,17 +30,18 @@ def parse(argv: list[str]) -> argparse.Namespace:
 def main(argv: list[str], llm: BaseChatModel | None = None) -> None:
     """Work the named claims, or the whole queue with the queue agent."""
     args = parse(argv)
-    try:
-        for claim_id in args.claim_ids:
-            print(f"{claim_id}: working")
+    for claim_id in args.claim_ids:
+        print(f"{claim_id}: working")
+        try:
             print(work_claim(claim_id, llm))
-        if not args.claim_ids:
+        except api.ApiError as error:
+            raise SystemExit(f"{claim_id}: {error.detail}") from error
+    if not args.claim_ids:
+        try:
             print(run_queue(args.limit, f"queue-{uuid4().hex[:8]}", llm))
-    except (ClaimError, RunFailed) as error:
-        raise SystemExit(str(error)) from error
+        except RunFailed as error:
+            raise SystemExit(str(error)) from error
 
 
 if __name__ == "__main__":
-    import sys
-
     main(sys.argv[1:])

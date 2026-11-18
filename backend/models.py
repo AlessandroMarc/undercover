@@ -7,6 +7,11 @@ from pydantic import BaseModel
 Status = Literal[
     "waiting", "in_progress", "awaiting_signoff", "decided", "needs_handler"
 ]
+WAITING: Status = "waiting"
+IN_PROGRESS: Status = "in_progress"
+AWAITING_SIGNOFF: Status = "awaiting_signoff"
+DECIDED: Status = "decided"
+NEEDS_HANDLER: Status = "needs_handler"
 DecisionKind = Literal["approve", "decline", "refer"]
 StepKind = Literal["tool_call", "tool_result", "message", "read"]
 TodoStatus = Literal["todo", "in_progress", "done", "left_for_handler"]

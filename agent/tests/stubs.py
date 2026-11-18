@@ -1,11 +1,14 @@
 """A scripted stand-in for the chat model, so tests never call a real one."""
 
 from collections.abc import Iterator
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
 
+from langchain.tools import ToolRuntime
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
+from langchain_core.tools import StructuredTool
 
 
 class StubModel(GenericFakeChatModel):
@@ -37,14 +40,21 @@ def stub(*replies: AIMessage | Exception) -> StubModel:
     return StubModel(messages=iter(replies))
 
 
-def decision(claim_id, kind, payout):
+def decision(kind, payout):
     return (
         "decide_claim",
         {
-            "claim_id": claim_id,
             "decision": kind,
             "payout": payout,
             "explanation": "Covered by the plan.",
             "policy_section": "3. Trip Delay",
         },
     )
+
+
+def call_tool(tool, context, **arguments):
+    """Call a tool that takes the runtime, giving it a stand-in holding the context."""
+    here = cast(ToolRuntime, SimpleNamespace(context=context))
+    func = cast(StructuredTool, tool).func
+    assert func
+    return func(runtime=here, **arguments)

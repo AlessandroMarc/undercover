@@ -15,10 +15,11 @@ const DECISIONS: Record<DecisionKind, Badge> = {
   refer: { label: "Referred", tone: "coral", icon: "question" },
 };
 
-const STATES: Record<Exclude<Status, "decided">, Badge> = {
+export const STATES: Record<Status, Badge> = {
   waiting: { label: "Waiting", tone: "cerulean", icon: "dot" },
   in_progress: { label: "In progress", tone: "marigold", icon: "clock" },
   awaiting_signoff: { label: "Needs sign-off", tone: "coral", icon: "pen" },
+  decided: { label: "Decided", tone: "green", icon: "check" },
   needs_handler: {
     label: "Left for a handler",
     tone: "coral",
@@ -44,7 +45,6 @@ export const RUNS: Record<RunStatus, Badge> = {
 };
 
 export function badgeFor(status: Status, decision: DecisionKind | null): Badge {
-  if (status === "decided" && decision) return DECISIONS[decision];
-  if (status === "decided") return DECISIONS.approve;
+  if (status === "decided") return DECISIONS[decision ?? "approve"];
   return STATES[status];
 }
