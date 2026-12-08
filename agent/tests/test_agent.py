@@ -1,4 +1,6 @@
+from contextlib import contextmanager
 from pathlib import Path
+from types import SimpleNamespace
 
 from langchain_core.messages import AIMessage
 
@@ -146,3 +148,57 @@ def test_the_payout_tool_works_on_its_own_claim_only(backend):
         paid_by_others=0.0,
     )
     assert refused.startswith("Error 404")
+
+
+def test_traces_go_to_one_langfuse_session_for_each_thread(monkeypatch):
+    with harness.traced("CLM-1001-1", claim_id="CLM-1001") as config:
+        assert config == {}
+    seen = []
+
+    @contextmanager
+    def propagate(**attributes):
+        seen.append(attributes)
+        yield
+
+    monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk-test")
+    monkeypatch.setattr(harness, "CallbackHandler", lambda: "handler")
+    monkeypatch.setattr(harness, "propagate_attributes", propagate)
+    with harness.traced("CLM-1001-1", claim_id="CLM-1001") as config:
+        assert config == {"callbacks": ["handler"]}
+        assert seen == [
+            {"session_id": "CLM-1001-1", "metadata": {"claim_id": "CLM-1001"}}
+        ]
+
+
+def test_flushing_asks_langfuse_to_send_what_is_waiting(monkeypatch):
+    flushed = []
+    monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk-test")
+    client = SimpleNamespace(flush=lambda: flushed.append(1))
+    monkeypatch.setattr(harness, "get_client", lambda: client)
+    harness.flush_traces()
+    assert flushed == [1]
+
+
+def test_a_traced_run_passes_the_config_to_the_agent(backend, monkeypatch):
+    seen = {}
+    real = harness.stream
+
+    @contextmanager
+    def traced(session_id, **metadata):
+        seen["session"] = session_id
+        yield {"tags": ["traced"]}
+
+    def spy(agent, task, context, thread_id, trace=None):
+        seen["trace"] = trace
+        return real(agent, task, context, thread_id)
+
+    monkeypatch.setattr(workflows.harness, "traced", traced)
+    monkeypatch.setattr(workflows.harness, "stream", spy)
+    run("CLM-1001", "CLM-1001-1", stub(AIMessage(content="Nothing to do.")))
+    assert seen == {"session": "CLM-1001-1", "trace": {"tags": ["traced"]}}
+
+
+def test_only_the_harness_knows_langfuse():
+    for module in Path(api.__file__).parent.glob("*.py"):
+        if module.name != "harness.py":
+            assert "langfuse" not in module.read_text(encoding="utf-8").lower()

@@ -2,6 +2,7 @@
 
 import os
 from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 from dotenv import load_dotenv
@@ -11,6 +12,8 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AnyMessage
 from langchain_core.tools import BaseTool
 from langchain_openai import ChatOpenAI
+from langfuse import get_client, propagate_attributes
+from langfuse.langchain import CallbackHandler
 from pydantic import SecretStr
 
 load_dotenv(override=True)
@@ -61,11 +64,33 @@ def build_agent(
     )
 
 
-def stream(agent, task: str, context: Any, thread_id: str) -> Iterator[AnyMessage]:
+@contextmanager
+def traced(session_id: str, **metadata: str) -> Iterator[dict[str, Any]]:
+    """Trace what runs inside in one Langfuse session, if it is set up.
+
+    Gives the config to run with. A run inside another agent's tool needs the
+    session set this way, as it is not the root of its trace.
+    """
+    if not os.getenv("LANGFUSE_PUBLIC_KEY"):
+        yield {}
+        return
+    with propagate_attributes(session_id=session_id, metadata=metadata):
+        yield {"callbacks": [CallbackHandler()]}
+
+
+def flush_traces() -> None:
+    """Send any traces still waiting to Langfuse."""
+    if os.getenv("LANGFUSE_PUBLIC_KEY"):
+        get_client().flush()
+
+
+def stream(
+    agent, task: str, context: Any, thread_id: str, trace: dict[str, Any] | None = None
+) -> Iterator[AnyMessage]:
     """Run the agent on a task and yield each message it and its tools produce."""
     updates = agent.stream(
         {"messages": [{"role": "user", "content": task}]},
-        config={"configurable": {"thread_id": thread_id}},
+        config={"configurable": {"thread_id": thread_id}, **(trace or {})},
         context=context,
         stream_mode="updates",
     )

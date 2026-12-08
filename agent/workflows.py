@@ -50,13 +50,14 @@ def run_claim(claim_id: str, thread_id: str, llm: BaseChatModel | None = None) -
         ClaimContext,
     )
     reply = ""
-    for message in harness.stream(
-        agent, f"Claim {claim_id}", ClaimContext(claim_id), thread_id
-    ):
-        for kind, text in steps_from(message):
-            api.add_step(claim_id, kind, text)
-        if isinstance(message, AIMessage):
-            reply = str(message.text)
+    with harness.traced(thread_id, claim_id=claim_id) as trace:
+        for message in harness.stream(
+            agent, f"Claim {claim_id}", ClaimContext(claim_id), thread_id, trace
+        ):
+            for kind, text in steps_from(message):
+                api.add_step(claim_id, kind, text)
+            if isinstance(message, AIMessage):
+                reply = str(message.text)
     return reply
 
 

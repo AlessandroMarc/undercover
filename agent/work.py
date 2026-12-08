@@ -6,7 +6,7 @@ from uuid import uuid4
 
 from langchain_core.language_models import BaseChatModel
 
-from agent import api
+from agent import api, harness
 from agent.workflows import RunFailed, run_queue, work_claim
 
 
@@ -30,6 +30,14 @@ def parse(argv: list[str]) -> argparse.Namespace:
 def main(argv: list[str], llm: BaseChatModel | None = None) -> None:
     """Work the named claims, or the whole queue with the queue agent."""
     args = parse(argv)
+    try:
+        run(args, llm)
+    finally:
+        harness.flush_traces()
+
+
+def run(args: argparse.Namespace, llm: BaseChatModel | None) -> None:
+    """Work the claims or the queue that the command line asked for."""
     for claim_id in args.claim_ids:
         print(f"{claim_id}: working")
         try:

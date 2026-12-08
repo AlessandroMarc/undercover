@@ -76,11 +76,11 @@ The agent only. The keys are in `.env`; nothing is traced when they are absent.
 
 Success criteria:
 
-- [ ] `uv run pytest agent -q` passes, with a stand-in for the handler class (no network): with the keys set, the config holds the handler and the session id equals the thread id, and with them unset the config is empty.
-- [ ] With `.env` moved out of the way, `npm run check:python` passes and makes no call to Langfuse.
-- [ ] Live, after deleting `backend/undercover.db`: `npm run dev`, then `npm run agent -- --limit 5`. Through Langfuse's API (`/api/public/sessions` and `/api/public/traces`, with the keys from `.env`, never printed), each claim the run worked has a session named after its thread, with traces in it, and a trace's metadata names the claim.
-- [ ] Structure: `harness.py` has no claim-specific code, and only `harness.py` imports `langfuse`.
-- [ ] `npm run check:python` passes.
+- [x] `uv run pytest agent -q` passes, with a stand-in for the handler class (no network): with the keys set, the config holds the handler and the session id equals the thread id, and with them unset the config is empty.
+- [x] With `.env` moved out of the way, `npm run check:python` passes and makes no call to Langfuse.
+- [x] Live, after deleting `backend/undercover.db`: `npm run dev`, then `npm run agent -- --limit 5`. Through Langfuse's API (`/api/public/sessions` and `/api/public/traces`, with the keys from `.env`, never printed), each claim the run worked has a session named after its thread, with traces in it, and a trace's metadata names the claim.
+- [x] Structure: `harness.py` has no claim-specific code, and only `harness.py` imports `langfuse`.
+- [x] `npm run check:python` passes.
 
 ## Phase 3: Our records on Supabase
 
