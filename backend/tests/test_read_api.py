@@ -1,4 +1,4 @@
-from backend.db import connect
+from backend.db import get_engine
 from backend.seed import seed
 
 
@@ -105,7 +105,5 @@ def test_unknown_ids_return_404(client):
 
 
 def test_restart_keeps_the_data(client):
-    conn = connect()
-    seed(conn)
-    conn.close()
+    seed(get_engine())
     assert len(client.get("/api/claims").json()) == 25

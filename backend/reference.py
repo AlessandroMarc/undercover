@@ -1,8 +1,10 @@
 """Reference records: policies, customers, plans and handlers."""
 
 from fastapi import APIRouter
+from sqlalchemy import select
 
 from backend.common import Db, document
+from backend.db import handlers
 from backend.models import Customer, Handler, Plan, Policy
 
 router = APIRouter()
@@ -29,5 +31,5 @@ def get_plan(plan: str, db: Db) -> Plan:
 @router.get("/api/handlers", operation_id="list_handlers")
 def list_handlers(db: Db) -> list[Handler]:
     """List the claims handlers."""
-    rows = db.execute("SELECT body FROM handlers ORDER BY id").fetchall()
-    return [Handler.model_validate_json(row["body"]) for row in rows]
+    rows = db.execute(select(handlers.c.body).order_by(handlers.c.id)).scalars()
+    return [Handler.model_validate_json(body) for body in rows]

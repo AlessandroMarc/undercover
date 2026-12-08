@@ -1,11 +1,12 @@
 """The claims queue and the workflow of a claim: start, steps, decision, payment."""
 
 import json
-import sqlite3
 
 from fastapi import APIRouter, HTTPException
+from sqlalchemy import Connection, RowMapping, insert, select, update
 
 from backend.common import Db, claim_row, document, now, payout_limit
+from backend.db import claims, customers, payments, steps
 from backend.models import (
     AWAITING_SIGNOFF,
     DECIDED,
@@ -32,33 +33,34 @@ MAX_ATTEMPTS = 2
 SETTLED = (AWAITING_SIGNOFF, DECIDED)
 
 
-def refuse_if_decided(row: sqlite3.Row) -> None:
+def refuse_if_decided(row: RowMapping) -> None:
     if row["status"] in SETTLED:
         raise HTTPException(409, f"{row['claim_id']} is already decided")
 
 
-def set_status(db: sqlite3.Connection, claim_id: str, status: str) -> None:
-    db.execute("UPDATE claims SET status = ? WHERE claim_id = ?", (status, claim_id))
+def change_claim(db: Connection, claim_id: str, **values) -> None:
+    db.execute(update(claims).where(claims.c.claim_id == claim_id).values(**values))
 
 
-def insert_step(
-    db: sqlite3.Connection, claim_id: str, kind: StepKind, text: str
-) -> Step:
+def insert_step(db: Connection, claim_id: str, kind: StepKind, text: str) -> Step:
     created_at = now()
-    cursor = db.execute(
-        "INSERT INTO steps (claim_id, kind, text, created_at) VALUES (?, ?, ?, ?)",
-        (claim_id, kind, text, created_at),
-    )
-    return Step(id=cursor.lastrowid or 0, kind=kind, text=text, created_at=created_at)
+    step_id = db.execute(
+        insert(steps)
+        .values(claim_id=claim_id, kind=kind, text=text, created_at=created_at)
+        .returning(steps.c.id)
+    ).scalar_one()
+    return Step(id=step_id, kind=kind, text=text, created_at=created_at)
 
 
-def record_payment(db: sqlite3.Connection, claim_id: str, amount: float) -> Payment:
+def record_payment(db: Connection, claim_id: str, amount: float) -> Payment:
     paid_on = now()
-    db.execute("INSERT INTO payments VALUES (?, ?, ?)", (claim_id, amount, paid_on))
+    db.execute(
+        insert(payments).values(claim_id=claim_id, amount=amount, paid_on=paid_on)
+    )
     return Payment(amount=amount, paid_on=paid_on)
 
 
-def build_claim(db: sqlite3.Connection, row: sqlite3.Row) -> Claim:
+def build_claim(db: Connection, row: RowMapping) -> Claim:
     decision = None
     if row["decision"]:
         decision = Decision(
@@ -67,9 +69,15 @@ def build_claim(db: sqlite3.Connection, row: sqlite3.Row) -> Claim:
             explanation=row["explanation"],
             policy_section=row["policy_section"],
         )
-    payment = db.execute(
-        "SELECT amount, paid_on FROM payments WHERE claim_id = ?", (row["claim_id"],)
-    ).fetchone()
+    payment = (
+        db.execute(
+            select(payments.c.amount, payments.c.paid_on).where(
+                payments.c.claim_id == row["claim_id"]
+            )
+        )
+        .mappings()
+        .first()
+    )
     sign_off = None
     if row["signed_off_by"]:
         handler = Handler.model_validate_json(
@@ -89,22 +97,25 @@ def build_claim(db: sqlite3.Connection, row: sqlite3.Row) -> Claim:
     )
 
 
+def current_claim(db: Connection, claim_id: str) -> Claim:
+    return build_claim(db, claim_row(db, claim_id))
+
+
 @router.get("/api/claims", operation_id="list_claims")
 def list_claims(db: Db) -> list[ClaimSummary]:
     """List every claim in the queue with its status."""
-    rows = db.execute(
-        "SELECT claim_id, status, decision, payout, body,"
-        " (SELECT json_extract(body, '$.name') FROM customers"
-        "  WHERE id = claims.customer_id) AS customer_name"
-        " FROM claims ORDER BY claim_id"
-    ).fetchall()
+    names = {
+        row.id: json.loads(row.body)["name"]
+        for row in db.execute(select(customers.c.id, customers.c.body))
+    }
+    rows = db.execute(select(claims).order_by(claims.c.claim_id)).mappings()
     summaries = []
     for row in rows:
         body = json.loads(row["body"])
         summaries.append(
             ClaimSummary(
                 claim_id=row["claim_id"],
-                customer_name=row["customer_name"],
+                customer_name=names[row["customer_id"]],
                 claim_type=body["claim_type"],
                 summary=body["summary"],
                 amount_claimed=body["amount_claimed"],
@@ -119,7 +130,7 @@ def list_claims(db: Db) -> list[ClaimSummary]:
 @router.get("/api/claims/{claim_id}", operation_id="get_claim")
 def get_claim(claim_id: str, db: Db) -> Claim:
     """Get one claim in full, with its status, decision, payment and sign-off."""
-    return build_claim(db, claim_row(db, claim_id))
+    return current_claim(db, claim_id)
 
 
 @router.post("/api/claims/{claim_id}/start", operation_id="start_claim")
@@ -129,12 +140,9 @@ def start_claim(claim_id: str, db: Db) -> Claim:
     if row["status"] == NEEDS_HANDLER:
         raise HTTPException(409, f"{claim_id} is left for a handler")
     refuse_if_decided(row)
-    with db:
-        db.execute(
-            "UPDATE claims SET status = ?, attempts = attempts + 1 WHERE claim_id = ?",
-            (IN_PROGRESS, claim_id),
-        )
-    return build_claim(db, claim_row(db, claim_id))
+    change_claim(db, claim_id, status=IN_PROGRESS, attempts=claims.c.attempts + 1)
+    db.commit()
+    return current_claim(db, claim_id)
 
 
 @router.post("/api/claims/{claim_id}/failure", operation_id="fail_claim")
@@ -146,10 +154,10 @@ def fail_claim(claim_id: str, failure: NewFailure, db: Db) -> Claim:
     left = row["attempts"] >= MAX_ATTEMPTS
     note = f"Attempt {row['attempts']} failed: {failure.reason}."
     note += " Left for a handler." if left else " Back in the queue."
-    with db:
-        set_status(db, claim_id, NEEDS_HANDLER if left else WAITING)
-        insert_step(db, claim_id, "message", note)
-    return build_claim(db, claim_row(db, claim_id))
+    change_claim(db, claim_id, status=NEEDS_HANDLER if left else WAITING)
+    insert_step(db, claim_id, "message", note)
+    db.commit()
+    return current_claim(db, claim_id)
 
 
 @router.get("/api/claims/{claim_id}/steps", operation_id="list_steps")
@@ -157,9 +165,10 @@ def list_steps(claim_id: str, db: Db) -> list[Step]:
     """List what the agent did on a claim, oldest first."""
     claim_row(db, claim_id)
     rows = db.execute(
-        "SELECT id, kind, text, created_at FROM steps WHERE claim_id = ? ORDER BY id",
-        (claim_id,),
-    ).fetchall()
+        select(steps.c.id, steps.c.kind, steps.c.text, steps.c.created_at)
+        .where(steps.c.claim_id == claim_id)
+        .order_by(steps.c.id)
+    ).mappings()
     return [Step(**row) for row in rows]
 
 
@@ -167,8 +176,9 @@ def list_steps(claim_id: str, db: Db) -> list[Step]:
 def add_step(claim_id: str, step: NewStep, db: Db) -> Step:
     """Record one step the agent took on a claim."""
     claim_row(db, claim_id)
-    with db:
-        return insert_step(db, claim_id, step.kind, step.text)
+    recorded = insert_step(db, claim_id, step.kind, step.text)
+    db.commit()
+    return recorded
 
 
 @router.post("/api/claims/{claim_id}/decision", operation_id="decide_claim")
@@ -180,20 +190,17 @@ def decide_claim(claim_id: str, decision: Decision, db: Db) -> Claim:
             422, "Only an approval has a payout, and it must be above zero"
         )
     over_limit = decision.payout > payout_limit(db)
-    with db:
-        db.execute(
-            "UPDATE claims SET status = ?, decision = ?, payout = ?, explanation = ?,"
-            " policy_section = ? WHERE claim_id = ?",
-            (
-                AWAITING_SIGNOFF if over_limit else DECIDED,
-                decision.decision,
-                decision.payout,
-                decision.explanation,
-                decision.policy_section,
-                claim_id,
-            ),
-        )
-    return build_claim(db, claim_row(db, claim_id))
+    change_claim(
+        db,
+        claim_id,
+        status=AWAITING_SIGNOFF if over_limit else DECIDED,
+        decision=decision.decision,
+        payout=decision.payout,
+        explanation=decision.explanation,
+        policy_section=decision.policy_section,
+    )
+    db.commit()
+    return current_claim(db, claim_id)
 
 
 @router.post("/api/claims/{claim_id}/payment", operation_id="pay_claim")
@@ -208,10 +215,13 @@ def pay_claim(claim_id: str, payment: NewPayment, db: Db) -> Payment:
         )
     if payment.amount != row["payout"]:
         raise HTTPException(409, f"The approved payout is {row['payout']:.2f}")
-    if db.execute("SELECT 1 FROM payments WHERE claim_id = ?", (claim_id,)).fetchone():
+    if db.execute(
+        select(payments.c.claim_id).where(payments.c.claim_id == claim_id)
+    ).first():
         raise HTTPException(409, f"{claim_id} is already paid")
-    with db:
-        return record_payment(db, claim_id, payment.amount)
+    recorded = record_payment(db, claim_id, payment.amount)
+    db.commit()
+    return recorded
 
 
 @router.post("/api/claims/{claim_id}/sign-off", operation_id="sign_off_claim")
@@ -225,11 +235,13 @@ def sign_off_claim(claim_id: str, sign_off: NewSignOff, db: Db) -> Claim:
         )
     if row["status"] != AWAITING_SIGNOFF:
         raise HTTPException(409, f"{claim_id} is not waiting for sign-off")
-    with db:
-        db.execute(
-            "UPDATE claims SET status = ?, signed_off_by = ?, signed_off_on = ?"
-            " WHERE claim_id = ?",
-            (DECIDED, handler.handler_id, now(), claim_id),
-        )
-        record_payment(db, claim_id, row["payout"])
-    return build_claim(db, claim_row(db, claim_id))
+    change_claim(
+        db,
+        claim_id,
+        status=DECIDED,
+        signed_off_by=handler.handler_id,
+        signed_off_on=now(),
+    )
+    record_payment(db, claim_id, row["payout"])
+    db.commit()
+    return current_claim(db, claim_id)

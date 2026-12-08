@@ -12,7 +12,7 @@ export default defineConfig({
     {
       command: "uv run -m uvicorn backend.main:app --port 8100",
       url: "http://127.0.0.1:8100/api/health",
-      env: { UNDERCOVER_DB: database },
+      env: { UNDERCOVER_DB: database, DATABASE_URL: "" },
     },
     {
       command: "npx vite dashboard --port 5273 --strictPort",

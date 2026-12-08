@@ -1,4 +1,5 @@
 import pytest
+from sqlalchemy import text
 
 from backend.db import connect
 from backend.models import PayoutLine, Plan, Policy, Trip
@@ -90,12 +91,13 @@ def test_nothing_left_to_pay(client):
 def test_the_sign_off_flag_follows_the_approval_limit_setting(client):
     lines = [line(amount=1500)]
     assert calculate(client, "trip_cancellation", lines)["needs_sign_off"] is True
-    conn = connect()
-    with conn:
+    with connect() as conn:
         conn.execute(
-            "UPDATE settings SET value = '5000' WHERE key = 'payout_approval_limit'"
+            text(
+                "UPDATE settings SET value = '5000' WHERE key = 'payout_approval_limit'"
+            )
         )
-    conn.close()
+        conn.commit()
     assert calculate(client, "trip_cancellation", lines)["needs_sign_off"] is False
 
 

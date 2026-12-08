@@ -6,16 +6,16 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from backend import claims, documents, payouts, reference, runs
-from backend.db import connect
+from backend.db import get_engine
 from backend.seed import seed
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-    conn = connect()
-    seed(conn)
-    conn.close()
+    engine = get_engine()
+    seed(engine)
     yield
+    engine.dispose()
 
 
 app = FastAPI(title="UnderCover", lifespan=lifespan)

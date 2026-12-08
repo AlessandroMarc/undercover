@@ -93,14 +93,14 @@ The backend's database, on SQLAlchemy Core.
 
 Success criteria:
 
-- [ ] `uv run pytest backend agent -q` passes on SQLite with no network. A test builds the engine for a Postgres URL without connecting and checks the driver, the pool size, the overflow and the `search_path` option.
-- [ ] Every existing backend and agent test passes unchanged, apart from the helpers that opened a `sqlite3` connection.
-- [ ] `npm run seed` loads Supabase. Through the Supabase MCP server: the `undercover` schema has the tables, `claims` has 25 rows all `waiting`, `sections` has 26, and `lab` and `public` are untouched.
-- [ ] `npm run dev` on Supabase: `GET /api/claims` returns 25 claims, a claim walked through start, steps and decision with `curl` persists after I restart the backend, and `npm run seed` brings the queue back to 25 waiting claims.
-- [ ] With `.env` moved out of the way and `DATABASE_URL` unset, the backend uses SQLite, and `npm run e2e` passes on its own database.
-- [ ] While the backend serves requests, Supabase shows at most 4 connections from it (`pg_stat_activity`, through the MCP server).
-- [ ] Structure: only `backend/db.py` builds an engine or mentions `sqlite`, `DATABASE_URL` or a schema name; no router module contains a literal SQL string (a test searches for `SELECT ` and `INSERT `); statuses still come from the named constants.
-- [ ] `npm run check:python` passes.
+- [x] `uv run pytest backend agent -q` passes on SQLite with no network. A test builds the engine for a Postgres URL without connecting and checks the driver, the pool size, the overflow and the `search_path` option.
+- [x] Every existing backend and agent test passes unchanged, apart from the helpers that opened a `sqlite3` connection.
+- [x] `npm run seed` loads Supabase. Through the Supabase MCP server: the `undercover` schema has the tables, `claims` has 25 rows all `waiting`, `sections` has 26, and `lab` and `public` are untouched.
+- [x] `npm run dev` on Supabase: `GET /api/claims` returns 25 claims, a claim walked through start, steps and decision with `curl` persists after I restart the backend, and `npm run seed` brings the queue back to 25 waiting claims.
+- [x] With `.env` moved out of the way and `DATABASE_URL` unset, the backend uses SQLite, and `npm run e2e` passes on its own database.
+- [x] While the backend serves requests, Supabase shows at most 4 connections from it (`pg_stat_activity`, through the MCP server).
+- [x] Structure: only `backend/db.py` builds an engine or mentions `sqlite`, `DATABASE_URL` or a schema name; no router module contains a literal SQL string (a test searches for `SELECT ` and `INSERT `); statuses still come from the named constants.
+- [x] `npm run check:python` passes.
 
 ## Phase 4: A sign-off no longer pays, and nothing happens twice
 
