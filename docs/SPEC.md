@@ -19,6 +19,8 @@ Our goal is to handle claims straight through, as accurately as our handlers do.
 
 Claims are getting harder, so the agent also organizes its own work. In one run it works every waiting claim, choosing the order itself, and finishes with a short summary for the handlers. A run can be capped at a number of claims, for trials, and the agent can still work one named claim. It plans the run as a to-do list and keeps it up to date, and it hands each claim to a fresh helper that works that one claim and reports back in a line. A timeout, a provider error or a failed step never stops the run: a claim that fails before it is decided goes back in the queue to be tried again, a claim that fails twice is left for a handler, and no claim is ever decided or paid twice. Before it finishes, the agent checks that it has not missed a waiting claim within its cap.
 
+When the agent approves a claim, the system pays it. When the payout is over the limit, the agent stops on that claim and waits for a handler, keeping everything it has worked out. As soon as a handler signs off, the agent picks the claim up where it stopped and pays it, and until then the claim shows as in progress. If the agent is not running when the handler signs off, it picks the claim up the next time it runs. The payment records who signed off and when. If the agent is stopped partway through a claim, by a crash, a restart or Ctrl-C, it carries on with that claim from where it got to the next time it runs, and that is not a new attempt. A run that was stopped is finished by the next run.
+
 ## What the team needs to see
 
 - The queue, with where each claim stands: waiting, in progress, waiting for sign-off, decided or left for a handler.

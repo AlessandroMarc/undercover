@@ -42,26 +42,35 @@ def settings_from_data() -> dict[str, str]:
     }
 
 
+def settings_rows() -> list[dict]:
+    """The settings to store: both agents' instructions and the company's settings."""
+    values = {
+        "instructions_queue": (HERE / "instructions_queue.md").read_text("utf-8"),
+        "instructions_claim": (HERE / "instructions_claim.md").read_text("utf-8"),
+        **settings_from_data(),
+    }
+    return [{"key": key, "value": value} for key, value in values.items()]
+
+
+def claim_rows() -> list[dict]:
+    """The waiting claims to store, each with its record as a document."""
+    return [
+        {
+            "claim_id": claim["claim_id"],
+            "customer_id": claim["customer_id"],
+            "body": json.dumps({k: v for k, v in claim.items() if k != "status"}),
+            "status": WAITING,
+        }
+        for claim in read_json("claims.json")
+    ]
+
+
 def seed(engine: Engine) -> None:
     """Create the tables, refresh the documents and load the records once."""
     create_tables(engine)
     with engine.begin() as conn:
         conn.execute(delete(settings))
-        conn.execute(
-            insert(settings),
-            [
-                {"key": key, "value": value}
-                for key, value in {
-                    "instructions_queue": (HERE / "instructions_queue.md").read_text(
-                        encoding="utf-8"
-                    ),
-                    "instructions_claim": (HERE / "instructions_claim.md").read_text(
-                        encoding="utf-8"
-                    ),
-                    **settings_from_data(),
-                }.items()
-            ],
-        )
+        conn.execute(insert(settings), settings_rows())
         load_sections(conn)
         if conn.execute(select(func.count()).select_from(claims)).scalar_one():
             return
@@ -69,20 +78,7 @@ def seed(engine: Engine) -> None:
         load(conn, customers, read_json("customers.json"), "customer_id")
         load(conn, plans, read_json("plans.json")["plans"], "plan")
         load(conn, handlers, read_json("handlers.json"), "handler_id")
-        conn.execute(
-            insert(claims),
-            [
-                {
-                    "claim_id": claim["claim_id"],
-                    "customer_id": claim["customer_id"],
-                    "body": json.dumps(
-                        {k: v for k, v in claim.items() if k != "status"}
-                    ),
-                    "status": WAITING,
-                }
-                for claim in read_json("claims.json")
-            ],
-        )
+        conn.execute(insert(claims), claim_rows())
 
 
 def load(conn: Connection, table: Table, records: list[dict], key: str) -> None:

@@ -83,6 +83,40 @@ def benefit_maximum(policy: Policy, plan: Plan, benefit: Benefit) -> float:
     return maximum
 
 
+def adjust(
+    calculation: list[PayoutStep],
+    total: float,
+    request: PayoutRequest,
+    deductible_due: float,
+    maximum: float,
+) -> float:
+    """Take off what others paid, the deductible and the amount over the maximum."""
+    if request.paid_by_others:
+        calculation.append(
+            step("Less what others have paid or refunded", -request.paid_by_others)
+        )
+        total -= request.paid_by_others
+
+    if total > 0:
+        deductible = min(deductible_due, total)
+        if deductible:
+            calculation.append(step("Less the deductible", -deductible))
+            total -= deductible
+
+    if total > maximum:
+        calculation.append(
+            step(
+                f"Less the amount over the maximum of ${maximum:,.0f}", maximum - total
+            )
+        )
+        total = maximum
+
+    if total < 0:
+        calculation.append(step("Nothing is left to pay", -total))
+        total = 0.0
+    return total
+
+
 def work_out_payout(
     policy: Policy, plan: Plan, request: PayoutRequest, rules: Rules
 ) -> PayoutCalculation:
@@ -98,34 +132,9 @@ def work_out_payout(
             step(f"Cash, up to ${CASH_LIMIT:,.0f} in all", min(cash, CASH_LIMIT))
         )
     total = sum(entry.amount for entry in calculation)
-
-    benefit, paid_by_others = request.benefit, request.paid_by_others
-    if paid_by_others:
-        calculation.append(
-            step("Less what others have paid or refunded", -paid_by_others)
-        )
-        total -= paid_by_others
-
-    if benefit in rules.deductible_benefits and total > 0:
-        deductible = min(plan.deductible, total)
-        if deductible:
-            calculation.append(step("Less the deductible", -deductible))
-            total -= deductible
-
-    maximum = benefit_maximum(policy, plan, benefit)
-    if total > maximum:
-        calculation.append(
-            step(
-                f"Less the amount over the maximum of ${maximum:,.0f}", maximum - total
-            )
-        )
-        total = maximum
-
-    if total < 0:
-        calculation.append(step("Nothing is left to pay", -total))
-        total = 0.0
-
-    payout = round(total, 2)
+    deductible = plan.deductible if request.benefit in rules.deductible_benefits else 0
+    maximum = benefit_maximum(policy, plan, request.benefit)
+    payout = round(adjust(calculation, total, request, deductible, maximum), 2)
     return PayoutCalculation(
         calculation=calculation,
         payout=payout,

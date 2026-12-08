@@ -1,3 +1,5 @@
+from concurrent.futures import ThreadPoolExecutor
+
 from backend.tests.test_workflow import CLAIM, decide, pay, status
 
 
@@ -122,3 +124,18 @@ def test_taking_a_claim_refuses_what_does_not_exist_or_is_over(client):
     client.post(f"/api/runs/{run}/finish", json={"status": "finished", "summary": "x"})
     over = client.post(f"/api/runs/{run}/claims", json={"claim_id": "CLM-1001"})
     assert over.status_code == 409
+
+
+def test_claims_taken_at_the_same_moment_are_all_recorded(client):
+    run = client.post("/api/runs", json={"cap": 5}).json()["run_id"]
+    ids = [f"CLM-100{n}" for n in range(1, 6)]
+    with ThreadPoolExecutor(5) as pool:
+        list(
+            pool.map(
+                lambda claim_id: client.post(
+                    f"/api/runs/{run}/claims", json={"claim_id": claim_id}
+                ),
+                ids,
+            )
+        )
+    assert sorted(client.get(f"/api/runs/{run}").json()["claims"]) == ids

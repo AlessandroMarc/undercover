@@ -19,7 +19,7 @@ These rules are about how the code is organized. A passing test run does not sho
 
 ## Agent code
 
-12. **Harness, tools and rules are separate.** The harness (`harness.py`) builds the model, the retries and limits and runs an agent, and knows nothing about claims. The tools (`tools.py`) are all in one module, and a tool reads its state from LangChain's runtime context (`context_schema`, `ToolRuntime`) and never from a closure. The business rules around the agents (`workflows.py`) are separate again.
+12. **Harness, tools and rules are separate.** The harness (`harness.py`) builds the model, the retries and limits and runs an agent, and knows nothing about claims. The tools (`tools.py`) are all in one module, and a tool reads its state from LangChain's runtime context (`context_schema`, `ToolRuntime`) and never from a closure. The business rules around the agents (`workflows.py`) are separate again. The claim agent is a graph (`graph.py`) whose nodes take the place of middleware, and the agent's service (`service.py`) is a fourth part, routes only, which calls `workflows`.
 13. **An agent can touch only its own work.** A tool that acts on a claim gets the claim from the context, not from an argument the model supplies.
 14. **Instructions state a goal, not a procedure.** An agent's instructions say what it is for, what it has, what a good result contains and the hard rules. They are not a numbered script of steps. If a sequence must always happen, put it in code.
 

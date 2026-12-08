@@ -4,9 +4,10 @@ import json
 
 from fastapi import APIRouter, HTTPException
 from sqlalchemy import Connection, RowMapping, insert, select, update
+from sqlalchemy.exc import IntegrityError
 
 from backend.common import Db, claim_row, now
-from backend.db import runs
+from backend.db import run_claims, runs
 from backend.models import NewRun, NewTodos, Run, RunEnd, TakenClaim
 
 router = APIRouter()
@@ -23,7 +24,12 @@ def run_row(db: Connection, run_id: int, *, running: bool) -> RowMapping:
     return row
 
 
-def build_run(row: RowMapping) -> Run:
+def build_run(db: Connection, row: RowMapping) -> Run:
+    taken = db.execute(
+        select(run_claims.c.claim_id)
+        .where(run_claims.c.run_id == row["id"])
+        .order_by(run_claims.c.id)
+    ).scalars()
     return Run(
         run_id=row["id"],
         cap=row["cap"],
@@ -32,14 +38,14 @@ def build_run(row: RowMapping) -> Run:
         started_at=row["started_at"],
         finished_at=row["finished_at"],
         todos=json.loads(row["todos"]),
-        claims=json.loads(row["claims"]),
+        claims=list(taken),
     )
 
 
 def change_run(db: Connection, run_id: int, **values) -> Run:
     db.execute(update(runs).where(runs.c.id == run_id).values(**values))
     db.commit()
-    return build_run(run_row(db, run_id, running=False))
+    return build_run(db, run_row(db, run_id, running=False))
 
 
 @router.post("/api/runs", operation_id="start_run")
@@ -51,7 +57,7 @@ def start_run(run: NewRun, db: Db) -> Run:
         .returning(runs.c.id)
     ).scalar_one()
     db.commit()
-    return build_run(run_row(db, run_id, running=False))
+    return build_run(db, run_row(db, run_id, running=False))
 
 
 @router.get("/api/runs/latest", operation_id="get_latest_run")
@@ -60,13 +66,13 @@ def get_latest_run(db: Db) -> Run | None:
     row = (
         db.execute(select(runs).order_by(runs.c.id.desc()).limit(1)).mappings().first()
     )
-    return build_run(row) if row else None
+    return build_run(db, row) if row else None
 
 
 @router.get("/api/runs/{run_id}", operation_id="get_run")
 def get_run(run_id: int, db: Db) -> Run:
     """Get one run with its to-do list."""
-    return build_run(run_row(db, run_id, running=False))
+    return build_run(db, run_row(db, run_id, running=False))
 
 
 @router.put("/api/runs/{run_id}/todos", operation_id="update_todos")
@@ -83,10 +89,12 @@ def take_claim(run_id: int, taken: TakenClaim, db: Db) -> Run:
     """Record that a running run has taken a claim, once however often it is sent."""
     row = run_row(db, run_id, running=True)
     claim_row(db, taken.claim_id)
-    claims = json.loads(row["claims"])
-    if taken.claim_id in claims:
-        return build_run(row)
-    return change_run(db, run_id, claims=json.dumps([*claims, taken.claim_id]))
+    try:
+        db.execute(insert(run_claims).values(run_id=run_id, claim_id=taken.claim_id))
+        db.commit()
+    except IntegrityError:  # taken already, or by a call at the same moment
+        db.rollback()
+    return build_run(db, row)
 
 
 @router.post("/api/runs/{run_id}/finish", operation_id="finish_run")

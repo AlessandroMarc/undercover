@@ -14,6 +14,7 @@ from sqlalchemy import (
     MetaData,
     Table,
     Text,
+    UniqueConstraint,
     create_engine,
     make_url,
     text,
@@ -88,7 +89,14 @@ runs = Table(
     Column("started_at", Text, nullable=False),
     Column("finished_at", Text),
     Column("todos", Text, nullable=False, server_default="[]"),
-    Column("claims", Text, nullable=False, server_default="[]"),
+)
+run_claims = Table(
+    "run_claims",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("run_id", Integer, nullable=False),
+    Column("claim_id", Text, nullable=False),
+    UniqueConstraint("run_id", "claim_id"),
 )
 steps = Table(
     "steps",

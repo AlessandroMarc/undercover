@@ -68,7 +68,13 @@ def checkpointer() -> Iterator[PostgresSaver]:
         "row_factory": dict_row,
         "options": f"-c search_path={SCHEMA}",
     }
-    with ConnectionPool(url, min_size=1, max_size=POOL_SIZE, kwargs=options) as pool:
+    with ConnectionPool(
+        url,
+        min_size=1,
+        max_size=POOL_SIZE,
+        kwargs=options,
+        check=ConnectionPool.check_connection,
+    ) as pool:
         with pool.connection() as conn:
             conn.execute(f"CREATE SCHEMA IF NOT EXISTS {SCHEMA}")
         saver = PostgresSaver(pool)  # type: ignore[arg-type]
