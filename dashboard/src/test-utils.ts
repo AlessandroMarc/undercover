@@ -47,6 +47,7 @@ export const claim: Claim = {
     },
   ],
   status: "waiting",
+  attempts: 0,
   decision: null,
   payment: null,
   sign_off: null,
@@ -61,7 +62,12 @@ export const decided: Claim = {
     explanation: "The delay was long enough and the receipts agree.",
     policy_section: "3. Trip Delay",
   },
-  payment: { amount: 340, paid_on: "2026-11-04T14:30:00" },
+  payment: {
+    amount: 340,
+    paid_on: "2026-11-04T14:30:00",
+    signed_off_by: null,
+    signed_off_on: null,
+  },
 };
 
 export const awaitingSignOff: Claim = {
@@ -72,6 +78,24 @@ export const awaitingSignOff: Claim = {
     payout: 1250,
     explanation: "Covered up to the plan maximum.",
     policy_section: "5. Baggage and Personal Effects",
+  },
+};
+
+export const approvedUnpaid: Claim = {
+  ...decided,
+  status: "in_progress",
+  attempts: 1,
+  payment: null,
+};
+
+export const signedOff: Claim = {
+  ...awaitingSignOff,
+  status: "in_progress",
+  attempts: 1,
+  sign_off: {
+    handler_id: "HND-02",
+    handler_name: "Marcus Oyelaran",
+    signed_off_on: "2026-11-04T15:00:00",
   },
 };
 

@@ -33,15 +33,14 @@ def test_only_a_claim_in_progress_can_fail(client):
     start(client)
     decide(client)
     assert fail(client).status_code == 409
-    assert status(client) == "decided"
+    assert status(client) == "in_progress"
 
 
 def test_a_failed_claim_keeps_its_decision_and_cannot_be_paid_twice(client):
     start(client)
     decide(client)
-    assert decide(client).status_code == 409
+    assert decide(client, payout=500.0).status_code == 409
     assert pay(client, 420.0).status_code == 200
-    assert pay(client, 420.0).status_code == 409
     assert start(client).status_code == 409
 
 

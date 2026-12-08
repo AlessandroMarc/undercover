@@ -53,11 +53,12 @@ def test_steps_come_back_in_order_with_timestamps(client):
 def test_approve_under_the_limit_then_pay(client):
     client.post(f"/api/claims/{CLAIM}/start")
     claim = decide(client).json()
-    assert claim["status"] == "decided"
+    assert claim["status"] == "in_progress"
     assert claim["decision"]["policy_section"] == "3. Trip Delay"
-    assert pay(client, 420.0).status_code == 200
-    claim = client.get(f"/api/claims/{CLAIM}").json()
+    claim = pay(client, 420.0).json()
+    assert claim["status"] == "decided"
     assert claim["payment"]["amount"] == 420.0
+    assert claim["payment"]["signed_off_by"] is None
     assert claim["sign_off"] is None
 
 
@@ -71,17 +72,25 @@ def test_approve_over_the_limit_blocks_payment(client):
 
 
 def test_payout_exactly_at_the_limit_needs_no_sign_off(client):
-    assert decide(client, payout=1000.0).json()["status"] == "decided"
-    assert pay(client, 1000.0).status_code == 200
+    assert decide(client, payout=1000.0).json()["status"] == "in_progress"
+    assert pay(client, 1000.0).json()["status"] == "decided"
 
 
-def test_sign_off_releases_the_payment(client):
+def test_sign_off_records_the_handler_and_no_payment(client):
     decide(client, payout=1250.0)
     claim = sign_off(client, "HND-02").json()
-    assert claim["status"] == "decided"
+    assert claim["status"] == "in_progress"
     assert claim["sign_off"]["handler_name"] == "Marcus Oyelaran"
-    assert claim["payment"]["amount"] == 1250.0
-    assert pay(client, 1250.0).status_code == 409
+    assert claim["payment"] is None
+
+
+def test_the_payment_after_a_sign_off_records_who_and_when(client):
+    decide(client, payout=1250.0)
+    signed = sign_off(client, "HND-02").json()["sign_off"]
+    claim = pay(client, 1250.0).json()
+    assert claim["status"] == "decided"
+    assert claim["payment"]["signed_off_by"] == "HND-02"
+    assert claim["payment"]["signed_off_on"] == signed["signed_off_on"]
 
 
 def test_sign_off_refusals(client):
@@ -97,7 +106,6 @@ def test_payment_refusals(client):
     decide(client, payout=420.0)
     assert pay(client, 400.0).status_code == 409
     assert pay(client, 420.0).status_code == 200
-    assert pay(client, 420.0).status_code == 409
 
 
 def test_no_payment_on_declined_or_referred_claims(client):
@@ -115,7 +123,8 @@ def test_decision_refusals(client):
     assert decide(client, "approve", 0.0).status_code == 422
     assert decide(client, claim_id="CLM-0000").status_code == 404
     assert decide(client).status_code == 200
-    assert decide(client).status_code == 409
+    assert decide(client, payout=500.0).status_code == 409
+    assert decide(client, "decline", 0.0).status_code == 409
     assert client.post(f"/api/claims/{CLAIM}/start").status_code == 409
 
 
@@ -123,7 +132,7 @@ def test_queue_shows_the_decision(client):
     decide(client, payout=420.0)
     first = client.get("/api/claims").json()[0]
     assert (first["status"], first["decision"], first["payout"]) == (
-        "decided",
+        "in_progress",
         "approve",
         420.0,
     )

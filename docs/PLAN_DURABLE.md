@@ -114,15 +114,15 @@ Backend rules, the dashboard and the end-to-end tests, including the first part 
 
 Success criteria:
 
-- [ ] `uv run pytest backend -q` passes, with a test for each of these: an approval of $420 is `in_progress` and pays to `decided` with no sign-off recorded on the payment; $1,250 is `awaiting_signoff` and a payment returns 409 with no payment row; the sign-off sets `in_progress`, records the handler and time, and makes no payment; a payment after the sign-off succeeds and records the handler and time; a second identical decision returns the claim and keeps the first explanation; a different decision or payout returns 409; a second identical payment returns the claim and one payment row exists; a payment of another amount returns 409; a sign-off on a claim that is not waiting returns 409 and an unknown handler 404.
-- [ ] `fail_claim` on a claim with a decision returns 409 and changes nothing.
-- [ ] The notification happens after the commit: a test's stand-in reads the claim from a second connection when it is called and finds the sign-off. It is not called for a refused sign-off. It runs once for a good one. When it raises, the sign-off still returns 200 and stands.
-- [ ] `npm run check:ts` passes, with unit tests for an approved `in_progress` claim, a signed-off claim and a paid claim.
-- [ ] I open an `awaiting_signoff` claim and a signed-off `in_progress` claim in the browser with the Playwright MCP server, in light and dark mode, and check the text and badges against `docs/BRAND.md`.
-- [ ] `npm run e2e` passes with the stand-in on 8003, and does not reach the agent service on 8002.
-- [ ] Reseeded locally and on Supabase after the schema change.
-- [ ] Structure: only `backend/agent_client.py` contains `httpx` or a URL in the backend (a test searches for it), and statuses and step kinds still have one definition each.
-- [ ] `npm run check` passes in full.
+- [x] `uv run pytest backend -q` passes, with a test for each of these: an approval of $420 is `in_progress` and pays to `decided` with no sign-off recorded on the payment; $1,250 is `awaiting_signoff` and a payment returns 409 with no payment row; the sign-off sets `in_progress`, records the handler and time, and makes no payment; a payment after the sign-off succeeds and records the handler and time; a second identical decision returns the claim and keeps the first explanation; a different decision or payout returns 409; a second identical payment returns the claim and one payment row exists; a payment of another amount returns 409; a sign-off on a claim that is not waiting returns 409 and an unknown handler 404.
+- [x] `fail_claim` on a claim with a decision returns 409 and changes nothing.
+- [x] The notification happens after the commit: a test's stand-in reads the claim from a second connection when it is called and finds the sign-off. It is not called for a refused sign-off. It runs once for a good one. When it raises, the sign-off still returns 200 and stands.
+- [x] `npm run check:ts` passes, with unit tests for an approved `in_progress` claim, a signed-off claim and a paid claim.
+- [x] I open an `awaiting_signoff` claim and a signed-off `in_progress` claim in the browser with the Playwright MCP server, in light and dark mode, and check the text and badges against `docs/BRAND.md`.
+- [x] `npm run e2e` passes with the stand-in on 8003, and does not reach the agent service on 8002.
+- [x] Reseeded locally and on Supabase after the schema change.
+- [x] Structure: only `backend/agent_client.py` contains `httpx` or a URL in the backend (a test searches for it), and statuses and step kinds still have one definition each.
+- [x] `npm run check` passes in full.
 
 ## Phase 5: The claim agent as a graph
 

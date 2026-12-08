@@ -99,7 +99,9 @@ function Outcome({
       )}
       {decision.decision === "approve" &&
         !payment &&
-        claim.status === "decided" && <p className="muted">Not paid yet.</p>}
+        claim.status !== "awaiting_signoff" && (
+          <p className="muted">The payment has not been made yet.</p>
+        )}
     </>
   );
 }

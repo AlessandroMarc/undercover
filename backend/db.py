@@ -75,6 +75,8 @@ payments = Table(
     Column("claim_id", Text, primary_key=True),
     Column("amount", Float, nullable=False),
     Column("paid_on", Text, nullable=False),
+    Column("signed_off_by", Text),
+    Column("signed_off_on", Text),
 )
 runs = Table(
     "runs",

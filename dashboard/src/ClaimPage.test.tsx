@@ -7,13 +7,14 @@ import {
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { ClaimPage } from "./ClaimPage";
-import type { Claim } from "./types";
 import {
+  approvedUnpaid,
   awaitingSignOff,
   claim,
   claimRoutes,
   decided,
   readSteps,
+  signedOff,
   stubApi,
 } from "./test-utils";
 
@@ -60,16 +61,6 @@ it("shows a decided claim with its reasons, payment and steps", async () => {
 });
 
 it("lets a handler sign off a payout over the limit", async () => {
-  const signedOff: Claim = {
-    ...awaitingSignOff,
-    status: "decided",
-    sign_off: {
-      handler_id: "HND-02",
-      handler_name: "Marcus Oyelaran",
-      signed_off_on: "2026-11-04T15:00:00",
-    },
-    payment: { amount: 1250, paid_on: "2026-11-04T15:00:00" },
-  };
   stubApi(claimRoutes(awaitingSignOff));
   render(<ClaimPage claimId="CLM-1001" />);
 
@@ -194,4 +185,29 @@ it("shows why a claim was left for a handler", async () => {
       /could not finish this claim.*Attempt 2 failed: TimeoutError\./,
     ),
   ).toBeDefined();
+});
+
+it("shows an approved claim that is waiting for its payment", async () => {
+  stubApi(claimRoutes(approvedUnpaid));
+  render(<ClaimPage claimId="CLM-1001" />);
+
+  expect(
+    await screen.findByText("The payment has not been made yet."),
+  ).toBeDefined();
+  expect(screen.getByText("In progress")).toBeDefined();
+  expect(screen.queryByRole("button", { name: "Sign off" })).toBeNull();
+});
+
+it("shows a signed-off claim as in progress until the agent pays it", async () => {
+  stubApi(claimRoutes(signedOff));
+  render(<ClaimPage claimId="CLM-1001" />);
+
+  expect(
+    await screen.findByText(
+      "Signed off by Marcus Oyelaran on Nov 4, 2026, 3:00 PM.",
+    ),
+  ).toBeDefined();
+  expect(screen.getByText("In progress")).toBeDefined();
+  expect(screen.getByText("The payment has not been made yet.")).toBeDefined();
+  expect(screen.queryByRole("button", { name: "Sign off" })).toBeNull();
 });

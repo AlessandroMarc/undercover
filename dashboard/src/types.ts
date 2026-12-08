@@ -27,6 +27,8 @@ export interface Decision {
 export interface Payment {
   amount: number;
   paid_on: string;
+  signed_off_by: string | null;
+  signed_off_on: string | null;
 }
 
 export interface SignOff {
@@ -49,6 +51,7 @@ export interface Claim {
   amount_claimed: number;
   documents: Document[];
   status: Status;
+  attempts: number;
   decision: Decision | null;
   payment: Payment | null;
   sign_off: SignOff | null;

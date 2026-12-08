@@ -1,5 +1,7 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
 
+const AGENT_STAND_IN = "http://127.0.0.1:8003/resumed";
+
 async function post(
   request: APIRequestContext,
   path: string,
@@ -65,7 +67,7 @@ test("a claim under $1,000 shows its decision, reasons, payment and steps", asyn
   await expect(page.getByText(/^Paid \$420\.00 on/)).toBeVisible();
 });
 
-test("a payout over $1,000 is blocked until a handler signs off", async ({
+test("a sign-off waits for the agent to pay, and the agent is told", async ({
   page,
   request,
 }) => {
@@ -80,11 +82,25 @@ test("a payout over $1,000 is blocked until a handler signs off", async ({
   await page.getByRole("button", { name: "Sign off" }).click();
 
   await expect(page.getByText(/^Signed off by Priya Raman on/)).toBeVisible();
+  await expect(page.getByText("In progress").first()).toBeVisible();
+  await expect(page.getByText(/^Paid \$/)).toHaveCount(0);
+  await expect
+    .poll(async () => {
+      const response = await request.get(AGENT_STAND_IN);
+      return (await response.json()) as string[];
+    })
+    .toEqual(["CLM-1002"]);
+
+  // The agent pays once it has been told.
+  await post(request, "CLM-1002/payment", { amount: 1250 });
   await expect(page.getByText(/^Paid \$1,250\.00 on/)).toBeVisible();
   const claim = await request.get("/api/claims/CLM-1002");
-  expect(
-    ((await claim.json()) as { payment: { amount: number } }).payment.amount,
-  ).toBe(1250);
+  const paid = (await claim.json()) as {
+    status: string;
+    payment: { signed_off_by: string };
+  };
+  expect(paid.status).toBe("decided");
+  expect(paid.payment.signed_off_by).toBe("HND-03");
 });
 
 test("the instructions are there to read and not to edit", async ({ page }) => {

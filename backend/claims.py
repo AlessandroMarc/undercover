@@ -2,9 +2,10 @@
 
 import json
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, BackgroundTasks, HTTPException
 from sqlalchemy import Connection, RowMapping, insert, select, update
 
+from backend.agent_client import notify_signoff
 from backend.common import Db, claim_row, document, now, payout_limit
 from backend.db import claims, customers, payments, steps
 from backend.models import (
@@ -30,11 +31,10 @@ from backend.models import (
 router = APIRouter()
 
 MAX_ATTEMPTS = 2
-SETTLED = (AWAITING_SIGNOFF, DECIDED)
 
 
 def refuse_if_decided(row: RowMapping) -> None:
-    if row["status"] in SETTLED:
+    if row["decision"] is not None:
         raise HTTPException(409, f"{row['claim_id']} is already decided")
 
 
@@ -52,12 +52,17 @@ def insert_step(db: Connection, claim_id: str, kind: StepKind, text: str) -> Ste
     return Step(id=step_id, kind=kind, text=text, created_at=created_at)
 
 
-def record_payment(db: Connection, claim_id: str, amount: float) -> Payment:
-    paid_on = now()
+def record_payment(db: Connection, row: RowMapping) -> None:
+    """Pay a claim its approved payout, noting who signed it off and when."""
     db.execute(
-        insert(payments).values(claim_id=claim_id, amount=amount, paid_on=paid_on)
+        insert(payments).values(
+            claim_id=row["claim_id"],
+            amount=row["payout"],
+            paid_on=now(),
+            signed_off_by=row["signed_off_by"],
+            signed_off_on=row["signed_off_on"],
+        )
     )
-    return Payment(amount=amount, paid_on=paid_on)
 
 
 def build_claim(db: Connection, row: RowMapping) -> Claim:
@@ -71,9 +76,12 @@ def build_claim(db: Connection, row: RowMapping) -> Claim:
         )
     payment = (
         db.execute(
-            select(payments.c.amount, payments.c.paid_on).where(
-                payments.c.claim_id == row["claim_id"]
-            )
+            select(
+                payments.c.amount,
+                payments.c.paid_on,
+                payments.c.signed_off_by,
+                payments.c.signed_off_on,
+            ).where(payments.c.claim_id == row["claim_id"])
         )
         .mappings()
         .first()
@@ -91,6 +99,7 @@ def build_claim(db: Connection, row: RowMapping) -> Claim:
     return Claim(
         **json.loads(row["body"]),
         status=row["status"],
+        attempts=row["attempts"],
         decision=decision,
         payment=Payment(**payment) if payment else None,
         sign_off=sign_off,
@@ -151,6 +160,10 @@ def fail_claim(claim_id: str, failure: NewFailure, db: Db) -> Claim:
     row = claim_row(db, claim_id)
     if row["status"] != IN_PROGRESS:
         raise HTTPException(409, f"{claim_id} is not in progress")
+    if row["decision"] is not None:
+        raise HTTPException(
+            409, f"{claim_id} has a decision, so it cannot be restarted"
+        )
     left = row["attempts"] >= MAX_ATTEMPTS
     note = f"Attempt {row['attempts']} failed: {failure.reason}."
     note += " Left for a handler." if left else " Back in the queue."
@@ -184,16 +197,22 @@ def add_step(claim_id: str, step: NewStep, db: Db) -> Step:
 @router.post("/api/claims/{claim_id}/decision", operation_id="decide_claim")
 def decide_claim(claim_id: str, decision: Decision, db: Db) -> Claim:
     """Record the agent's decision, holding the payment above the approval limit."""
-    refuse_if_decided(claim_row(db, claim_id))
+    row = claim_row(db, claim_id)
+    if (row["decision"], row["payout"]) == (decision.decision, decision.payout):
+        return build_claim(db, row)
+    refuse_if_decided(row)
     if (decision.decision == "approve") != (decision.payout > 0):
         raise HTTPException(
             422, "Only an approval has a payout, and it must be above zero"
         )
-    over_limit = decision.payout > payout_limit(db)
+    status = DECIDED
+    if decision.decision == "approve":
+        over_limit = decision.payout > payout_limit(db)
+        status = AWAITING_SIGNOFF if over_limit else IN_PROGRESS
     change_claim(
         db,
         claim_id,
-        status=AWAITING_SIGNOFF if over_limit else DECIDED,
+        status=status,
         decision=decision.decision,
         payout=decision.payout,
         explanation=decision.explanation,
@@ -204,7 +223,7 @@ def decide_claim(claim_id: str, decision: Decision, db: Db) -> Claim:
 
 
 @router.post("/api/claims/{claim_id}/payment", operation_id="pay_claim")
-def pay_claim(claim_id: str, payment: NewPayment, db: Db) -> Payment:
+def pay_claim(claim_id: str, payment: NewPayment, db: Db) -> Claim:
     """Pay an approved claim, refusing a payout over the limit before sign-off."""
     row = claim_row(db, claim_id)
     if row["decision"] != "approve":
@@ -215,18 +234,21 @@ def pay_claim(claim_id: str, payment: NewPayment, db: Db) -> Payment:
         )
     if payment.amount != row["payout"]:
         raise HTTPException(409, f"The approved payout is {row['payout']:.2f}")
-    if db.execute(
+    paid = db.execute(
         select(payments.c.claim_id).where(payments.c.claim_id == claim_id)
-    ).first():
-        raise HTTPException(409, f"{claim_id} is already paid")
-    recorded = record_payment(db, claim_id, payment.amount)
-    db.commit()
-    return recorded
+    ).first()
+    if not paid:
+        record_payment(db, row)
+        change_claim(db, claim_id, status=DECIDED)
+        db.commit()
+    return current_claim(db, claim_id)
 
 
 @router.post("/api/claims/{claim_id}/sign-off", operation_id="sign_off_claim")
-def sign_off_claim(claim_id: str, sign_off: NewSignOff, db: Db) -> Claim:
-    """Let a handler sign off a payout over the limit, which releases the payment."""
+def sign_off_claim(
+    claim_id: str, sign_off: NewSignOff, db: Db, background: BackgroundTasks
+) -> Claim:
+    """Let a handler sign off a payout over the limit, and tell the agent."""
     row = claim_row(db, claim_id)
     handler = Handler.model_validate_json(document(db, "handlers", sign_off.handler_id))
     if not handler.can_approve_over_limit:
@@ -238,10 +260,10 @@ def sign_off_claim(claim_id: str, sign_off: NewSignOff, db: Db) -> Claim:
     change_claim(
         db,
         claim_id,
-        status=DECIDED,
+        status=IN_PROGRESS,
         signed_off_by=handler.handler_id,
         signed_off_on=now(),
     )
-    record_payment(db, claim_id, row["payout"])
     db.commit()
+    background.add_task(notify_signoff, claim_id)
     return current_claim(db, claim_id)

@@ -43,6 +43,8 @@ class Decision(BaseModel):
 class Payment(BaseModel):
     amount: float
     paid_on: str
+    signed_off_by: str | None
+    signed_off_on: str | None
 
 
 class SignOff(BaseModel):
@@ -65,6 +67,7 @@ class Claim(BaseModel):
     amount_claimed: float
     documents: list[Document]
     status: Status
+    attempts: int
     decision: Decision | None
     payment: Payment | None
     sign_off: SignOff | None

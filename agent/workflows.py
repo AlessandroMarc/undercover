@@ -92,7 +92,7 @@ def work_claim(claim_id: str, llm: BaseChatModel | None = None) -> str:
             return f"{claim_id}: failed twice ({reason}), left for a handler"
         return f"{claim_id}: failed ({reason}), back in the queue"
     decision = claim["decision"]
-    unpaid = claim["status"] == api.DECIDED and claim["payment"] is None
+    unpaid = claim["status"] == api.IN_PROGRESS and claim["payment"] is None
     if decision["decision"] == "approve" and unpaid:
         api.pay_claim(claim_id, decision["payout"])
         api.add_step(claim_id, "message", "Payment made after the agent's run.")
