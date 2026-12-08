@@ -32,10 +32,7 @@ def seed(conn: sqlite3.Connection) -> None:
                     "instructions_claim",
                     (HERE / "instructions_claim.md").read_text(encoding="utf-8"),
                 ),
-                (
-                    "payout_approval_limit",
-                    str(read_json("company.json")["payout_approval_limit"]),
-                ),
+                *settings_from_data(),
             ],
         )
         load_sections(conn)
@@ -52,6 +49,18 @@ def seed(conn: sqlite3.Connection) -> None:
                 " VALUES (?, ?, ?, 'waiting')",
                 (claim["claim_id"], claim["customer_id"], json.dumps(claim)),
             )
+
+
+def settings_from_data() -> list[tuple[str, str]]:
+    """The settings that come from company.json and plans.json."""
+    company = read_json("company.json")
+    plans = read_json("plans.json")
+    return [
+        ("payout_approval_limit", str(company["payout_approval_limit"])),
+        ("meal_allowance", str(company["meal_allowance_without_receipts"]["amount"])),
+        ("add_ons", json.dumps({a["add_on"]: a for a in plans["add_ons"]})),
+        ("deductible_benefits", json.dumps(plans["deductible_applies_to"])),
+    ]
 
 
 def load(conn: sqlite3.Connection, table: str, records: list[dict], key: str) -> None:

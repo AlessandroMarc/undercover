@@ -75,6 +75,13 @@ def pay_claim(claim_id: str, amount: float) -> dict:
     return request("POST", f"/api/claims/{claim_id}/payment", json={"amount": amount})
 
 
+def work_out_payout(
+    claim_id: str, benefit: str, lines: list[dict], paid_by_others: float
+) -> dict:
+    body = {"benefit": benefit, "lines": lines, "paid_by_others": paid_by_others}
+    return request("POST", f"/api/claims/{claim_id}/payout-calculation", json=body)
+
+
 def get_policy(policy_id: str) -> dict:
     return request("GET", f"/api/policies/{policy_id}")
 

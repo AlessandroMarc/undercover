@@ -125,3 +125,24 @@ def test_model_name(monkeypatch):
     assert harness.model().model_name == "deepseek/deepseek-v4.1-flash"
     monkeypatch.setenv("MODEL_NAME", "openrouter/free")
     assert harness.model().model_name == "openrouter/free"
+
+
+def test_the_payout_tool_works_on_its_own_claim_only(backend):
+    assert "claim_id" not in tools.calculate_payout.args
+    line = {"description": "Hotel", "amount": 500.0, "kind": "hotel", "nights": 2}
+    answer = call_tool(
+        tools.calculate_payout,
+        ClaimContext("CLM-1001"),
+        benefit="trip_delay",
+        lines=[tools.PayoutLine(**line)],
+        paid_by_others=0.0,
+    )
+    assert '"payout":500.0' in answer
+    refused = call_tool(
+        tools.calculate_payout,
+        ClaimContext("CLM-0000"),
+        benefit="trip_delay",
+        lines=[],
+        paid_by_others=0.0,
+    )
+    assert refused.startswith("Error 404")

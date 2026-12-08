@@ -197,3 +197,43 @@ class Run(BaseModel):
     started_at: str
     finished_at: str | None
     todos: list[Todo]
+
+
+Benefit = Literal[
+    "trip_cancellation",
+    "trip_interruption",
+    "trip_delay",
+    "baggage_delay",
+    "baggage",
+    "passport",
+    "emergency_medical",
+]
+LineKind = Literal[
+    "item", "electronics", "cash", "expense", "hotel", "meals_without_receipts"
+]
+
+
+class PayoutLine(BaseModel):
+    description: str
+    amount: float
+    quantity: int
+    kind: LineKind
+    nights: int
+    hours: float
+
+
+class PayoutRequest(BaseModel):
+    benefit: Benefit
+    lines: list[PayoutLine]
+    paid_by_others: float
+
+
+class PayoutStep(BaseModel):
+    step: str
+    amount: float
+
+
+class PayoutCalculation(BaseModel):
+    calculation: list[PayoutStep]
+    payout: float
+    needs_sign_off: bool

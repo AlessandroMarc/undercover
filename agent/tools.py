@@ -7,11 +7,20 @@ from typing import Any, Literal
 
 from langchain.tools import ToolRuntime
 from langchain_core.tools import tool
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from agent import api
 
 Document = Literal["policy-wording", "claims-manual"]
+Benefit = Literal[
+    "trip_cancellation",
+    "trip_interruption",
+    "trip_delay",
+    "baggage_delay",
+    "baggage",
+    "passport",
+    "emergency_medical",
+]
 
 
 @dataclass(frozen=True)
@@ -34,6 +43,39 @@ class RunContext:
 class Todo(BaseModel):
     content: str
     status: Literal["todo", "in_progress", "done", "left_for_handler"]
+
+
+class PayoutLine(BaseModel):
+    """One covered item or expense on a claim."""
+
+    description: str = Field(description="What the item or expense is")
+    amount: float = Field(
+        description="The total claimed for the line in US dollars, before any limits. "
+        "For several items, the total for all of them"
+    )
+    quantity: int = Field(
+        default=1,
+        ge=1,
+        description="How many separate items the line holds, such as 3 for three "
+        "shirts. A pair or a set is one item",
+    )
+    kind: Literal[
+        "item", "electronics", "cash", "expense", "hotel", "meals_without_receipts"
+    ] = Field(
+        description="item: a belonging, or a pair or set that counts as one item. "
+        "electronics: only a phone, tablet, laptop, camera or its lens, e-reader or "
+        "smartwatch; any other device is an item. "
+        "cash: cash that was lost or stolen. "
+        "expense: any other cost with a receipt, such as a medical bill, a meal, a "
+        "taxi, a fee or a prepaid trip cost. "
+        "hotel: a hotel during a trip delay. "
+        "meals_without_receipts: meals during a trip delay with no receipts."
+    )
+    nights: int = Field(default=0, description="For a hotel, the number of nights")
+    hours: float = Field(
+        default=0,
+        description="For meals without receipts, the length of the delay in hours",
+    )
 
 
 def reply(call: Callable[..., Any], *args: Any) -> str:
@@ -89,6 +131,29 @@ def read_section(document: Document, number: int) -> str:
     return reply(api.read_section, document, number)
 
 
+@tool(parse_docstring=True)
+def calculate_payout(
+    benefit: Benefit,
+    lines: list[PayoutLine],
+    runtime: ToolRuntime[ClaimContext],
+    paid_by_others: float = 0.0,
+) -> str:
+    """Work out the payout on your claim, if approved, with UnderCover's payout rules.
+
+    Args:
+        benefit: The benefit the claim is paid under
+        lines: The covered items and expenses, with any excluded ones left out
+        paid_by_others: What a carrier, hotel or other party paid or refunded
+    """
+    return reply(
+        api.work_out_payout,
+        runtime.context.claim_id,
+        benefit,
+        [line.model_dump() for line in lines],
+        paid_by_others,
+    )
+
+
 @tool
 def decide_claim(
     decision: Literal["approve", "decline", "refer"],
@@ -122,6 +187,7 @@ CLAIM_TOOLS = [
     list_sections,
     search_sections,
     read_section,
+    calculate_payout,
     decide_claim,
     pay_claim,
 ]

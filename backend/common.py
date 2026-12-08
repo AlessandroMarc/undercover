@@ -40,3 +40,10 @@ def setting(db: sqlite3.Connection, key: str) -> str:
 
 def payout_limit(db: sqlite3.Connection) -> float:
     return float(setting(db, "payout_approval_limit"))
+
+
+def claim_row(db: sqlite3.Connection, claim_id: str) -> sqlite3.Row:
+    row = db.execute("SELECT * FROM claims WHERE claim_id = ?", (claim_id,)).fetchone()
+    if row is None:
+        raise HTTPException(404, f"{claim_id} not found")
+    return row

@@ -5,7 +5,7 @@ import sqlite3
 
 from fastapi import APIRouter, HTTPException
 
-from backend.common import Db, document, now, payout_limit
+from backend.common import Db, claim_row, document, now, payout_limit
 from backend.models import (
     AWAITING_SIGNOFF,
     DECIDED,
@@ -30,13 +30,6 @@ router = APIRouter()
 
 MAX_ATTEMPTS = 2
 SETTLED = (AWAITING_SIGNOFF, DECIDED)
-
-
-def claim_row(db: sqlite3.Connection, claim_id: str) -> sqlite3.Row:
-    row = db.execute("SELECT * FROM claims WHERE claim_id = ?", (claim_id,)).fetchone()
-    if row is None:
-        raise HTTPException(404, f"{claim_id} not found")
-    return row
 
 
 def refuse_if_decided(row: sqlite3.Row) -> None:

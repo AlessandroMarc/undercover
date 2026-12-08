@@ -7,7 +7,7 @@ The pilot from `docs/SPEC.md` is built, in the five phases of `docs/PLAN.md`, an
 - `backend/`: FastAPI and SQLite, with a router for each area: `claims.py`, `runs.py`, `documents.py` and `reference.py`, and `common.py` for what they share. On startup it seeds the database from `data/` (claims, policies, customers, plans, handlers, the $1,000 approval limit) and stores the policy wording and the claims manual as numbered sections. It never reads `data/evals/` or `data/security/`. It keeps runs, each with a cap, a status, a summary and a to-do list.
 - `agent/`: two agents on `create_agent`, organized as follows.
   - `api.py`: every call to the backend and its base URL. Nothing else in `agent/` knows a URL.
-  - `tools.py`: all the tools. The claim agent's tools work on the claim in its `ClaimContext`, so it cannot act on another claim. The queue agent's tools (`list_waiting_claims`, `work_claim`, `write_todos`, `finish_run`) share a `RunContext` with the run's cap and the claims taken. `work_claim` refuses claims past the cap, and `finish_run` refuses while a claim the run took is still waiting or in progress, or while the cap is not used up and other claims wait.
+  - `tools.py`: all the tools, among them `calculate_payout`, which asks the backend's payout rules for the claim's payout. The claim agent's tools work on the claim in its `ClaimContext`, so it cannot act on another claim. The queue agent's tools (`list_waiting_claims`, `work_claim`, `write_todos`, `finish_run`) share a `RunContext` with the run's cap and the claims taken. `work_claim` refuses claims past the cap, and `finish_run` refuses while a claim the run took is still waiting or in progress, or while the cap is not used up and other claims wait.
   - `harness.py`: the model, model retries, a model call limit, and `build_agent` and `stream`, which know nothing about claims.
   - `workflows.py`: `run_claim` (a fresh claim agent on one claim, recording each tool call, result and message as a step, and a `read` step for each section read), `work_claim` (a claim with no decision after a failure goes back to `waiting`, and to `needs_handler` on its second failure; a decided claim is never run again; an unpaid approval of $1,000 or less is paid once) and `run_queue`.
   - `work.py`: the command line.
@@ -20,7 +20,7 @@ The pilot from `docs/SPEC.md` is built, in the five phases of `docs/PLAN.md`, an
 
 ## API operations
 
-`health`, `list_claims`, `get_claim`, `start_claim`, `fail_claim`, `list_steps`, `add_step`, `decide_claim`, `pay_claim`, `sign_off_claim`, `get_policy`, `get_customer` (name and history only), `get_plan`, `list_sections`, `get_section`, `search_sections`, `get_instructions` (`queue` or `claim`), `list_handlers`, `start_run`, `get_run`, `update_todos`, `finish_run`, `get_latest_run`. The OpenAPI schema is at `/docs` while the backend runs.
+`health`, `list_claims`, `get_claim`, `start_claim`, `fail_claim`, `list_steps`, `add_step`, `decide_claim`, `pay_claim`, `sign_off_claim`, `work_out_payout` (the payout rules in `backend/payout_rules.py`, run on a claim's own policy), `get_policy`, `get_customer` (name and history only), `get_plan`, `list_sections`, `get_section`, `search_sections`, `get_instructions` (`queue` or `claim`), `list_handlers`, `start_run`, `get_run`, `update_todos`, `finish_run`, `get_latest_run`. The OpenAPI schema is at `/docs` while the backend runs.
 
 ## Run
 
