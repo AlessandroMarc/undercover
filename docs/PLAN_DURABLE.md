@@ -182,16 +182,16 @@ Success criteria:
 
 Success criteria:
 
-- [ ] `docs/SPEC.md`, `docs/TECH_STACK.md`, `docs/PROCESS.md` and `docs/STATUS.md` describe the product as it now is, `docs/SPEC.md`'s Rules are unchanged (`git diff` shows it), and every box in this plan is ticked.
-- [ ] `npm run check` is green with `.env` moved out of the way, so it needs no Supabase, Langfuse or OpenRouter, and I put `.env` back afterwards.
-- [ ] After `npm run seed` on Supabase, `npm run agent -- --limit 5` on the default model works five claims. A claim over the limit waits for a sign-off. Through the Playwright MCP server, I sign it off on the dashboard, and it shows as paid within five seconds with the handler and the time. Through the Supabase MCP server, its checkpoint thread is the same one from before the sign-off.
-- [ ] Killed run: I start another run on a reseeded database and stop it after a claim's first steps appear on the dashboard. The next `npm run agent -- --limit 5` carries on with the same thread, the attempts are unchanged, the claim has one decision, and the stopped run is finished as the same run.
-- [ ] Sign-off while the agent is away: with the service stopped, I sign off a held claim, the sign-off stands, and the next `npm run agent` run pays it first.
-- [ ] During the live runs I sample `pg_stat_activity` through the Supabase MCP server for connections whose user is `postgres`, and the highest count is 12 or fewer.
-- [ ] Through Langfuse's API, the held claim's session has traces from before and after the sign-off.
-- [ ] No claim from the live runs has more than one decision or one payment, and none is left `in_progress` that I did not stop on purpose.
-- [ ] I report what the structure review found, what each live run cost, and what the agent decided, without comparing it to the handlers' decisions, which needs your say-so since it means opening `data/evals/`.
-- [ ] `git status` is clean after the final commit, no commit used `--no-verify`, and nothing was pushed.
+- [x] `docs/SPEC.md`, `docs/TECH_STACK.md`, `docs/PROCESS.md` and `docs/STATUS.md` describe the product as it now is, `docs/SPEC.md`'s Rules are unchanged (`git diff` shows it), and every box in this plan is ticked.
+- [x] `npm run check` is green with `.env` moved out of the way, so it needs no Supabase, Langfuse or OpenRouter, and I put `.env` back afterwards.
+- [x] After `npm run seed` on Supabase, `npm run agent -- --limit 5` on the default model works five claims. A claim over the limit waits for a sign-off. Through the Playwright MCP server, I sign it off on the dashboard, and it shows as paid within five seconds with the handler and the time. Through the Supabase MCP server, its checkpoint thread is the same one from before the sign-off.
+- [x] Killed run: I start another run on a reseeded database and stop it after a claim's first steps appear on the dashboard. The next `npm run agent -- --limit 5` carries on with the same thread, the attempts are unchanged, the claim has one decision, and the stopped run is finished as the same run.
+- [x] Sign-off while the agent is away: with the service stopped, I sign off a held claim, the sign-off stands, and the next `npm run agent` run pays it first.
+- [x] During the live runs I sample `pg_stat_activity` through the Supabase MCP server for connections whose user is `postgres`, and the highest count is 12 or fewer.
+- [x] Through Langfuse's API, the held claim's session has traces from before and after the sign-off.
+- [x] No claim from the live runs has more than one decision or one payment, and none is left `in_progress` that I did not stop on purpose.
+- [x] I report what the structure review found, what each live run cost, and what the agent decided, without comparing it to the handlers' decisions, which needs your say-so since it means opening `data/evals/`.
+- [x] `git status` is clean after the final commit, no commit used `--no-verify`, and nothing was pushed.
 
 ## After the plan is approved
 

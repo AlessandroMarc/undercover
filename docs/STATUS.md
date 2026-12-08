@@ -1,6 +1,6 @@
 # Status
 
-The pilot from `docs/SPEC.md` is built, in the five phases of `docs/PLAN.md`, and the harness from `docs/HARNESS.md` is built on top of it, in the six phases of `docs/PLAN_HARNESS.md`.
+The pilot from `docs/SPEC.md` is built, in the five phases of `docs/PLAN.md`, the harness from `docs/HARNESS.md` is built on top of it, in the six phases of `docs/PLAN_HARNESS.md`, and the durable state from `docs/DURABLE.md` after that, in the seven phases of `docs/PLAN_DURABLE.md`: the payout rules and tracing, Supabase, sign-off that waits for the agent, the claim agent as a graph, the agent's service and carrying on.
 
 ## What is built
 
@@ -31,6 +31,7 @@ The pilot from `docs/SPEC.md` is built, in the five phases of `docs/PLAN.md`, an
 - `npm run dev` starts the backend on port 8000, the agent's service on port 8002 (`UNDERCOVER_AGENT` is its address, which the backend calls after each sign-off) and the dashboard at http://localhost:5173. Without `.env` the backend uses SQLite and the service tells you it needs `DATABASE_URL`.
 - `npm run agent -- --limit 5` runs the queue agent on at most five waiting claims, which is the trial run. `npm run agent` works every waiting claim, after carrying on with any claim left in progress and any run that was stopped (which keeps its own cap), and `npm run agent -- CLM-1001` works one named claim without the queue agent. The backend must be running. Set `MODEL_NAME` (for example `openrouter/free`) to use another model than `deepseek/deepseek-v4.1-flash`.
 - The database is Supabase when `DATABASE_URL` (the session pooler string) is in `.env`, which `npm run dev` passes to the backend through `scripts/with-env.mjs`. Without it the backend uses `backend/undercover.db` (`UNDERCOVER_DB` points elsewhere), made on first start. `npm run seed` drops the `undercover` schema and loads `data/` again, and a schema change needs it. On SQLite, deleting the file does the same. The tests and the end-to-end tests never use Supabase. Reseed and cap the run before a live trial.
+- To see work survive a stop, start `npm run agent -- --limit 5`, kill it once a claim's first steps show on the dashboard, and run it again: the claim carries on from the same thread (`CLM-1001-1`) with the same attempts, and the stopped run is finished as the same run. A claim signed off while the service is stopped is paid first by the next `npm run agent`.
 - With `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and `LANGFUSE_BASE_URL` in `.env`, each claim agent run is traced in a Langfuse session named after the claim's thread. Read the traces back with `GET /api/public/v2/observations` (Langfuse removed the older sessions and traces endpoints).
 - `npm run check` runs every check. The end-to-end tests use ports 8100 and 5273 and a temporary database, so they do not disturb a running `npm run dev`.
 
