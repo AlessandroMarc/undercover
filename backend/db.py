@@ -88,6 +88,7 @@ runs = Table(
     Column("started_at", Text, nullable=False),
     Column("finished_at", Text),
     Column("todos", Text, nullable=False, server_default="[]"),
+    Column("claims", Text, nullable=False, server_default="[]"),
 )
 steps = Table(
     "steps",

@@ -1,5 +1,8 @@
 """Working claims and the queue: the business rules around the agents."""
 
+from collections.abc import Iterator
+from contextlib import contextmanager
+
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import HumanMessage
 from langchain_core.runnables import RunnableConfig
@@ -121,34 +124,78 @@ def continue_claim(claim_id: str, graph: ClaimGraph) -> str:
     return finished(claim_id, graph)
 
 
+def carry_on(graph: ClaimGraph) -> list[str]:
+    """Carry on with every claim in progress: signed off, or stopped partway."""
+    claims = [c for c in api.list_claims() if c["status"] == api.IN_PROGRESS]
+    return [continue_claim(claim["claim_id"], graph) for claim in claims]
+
+
+@contextmanager
+def open_graph(llm: BaseChatModel | None = None) -> Iterator[ClaimGraph]:
+    """Open the checkpointer and build the claim graph on it."""
+    with harness.checkpointer() as saver:
+        yield build_graph(llm or harness.model(), saver)
+
+
+def queue_task(run: dict) -> str:
+    """The queue agent's task, with the run's progress if it is a run carried on."""
+    left = run["cap"] - len(run["claims"])
+    task = f"Work the queue. Your cap is {run['cap']} claims."
+    if run["claims"]:
+        task += (
+            f" This run was stopped and is carried on. It has taken "
+            f"{', '.join(run['claims'])}, so you have {left} left."
+        )
+    if run["todos"]:
+        task += "\nYour to-do list so far:\n" + "\n".join(
+            f"- {todo['content']}: {todo['status']}" for todo in run["todos"]
+        )
+    return task
+
+
+def start_or_continue_run(limit: int | None) -> dict:
+    """Continue the latest run if it is still running, otherwise start a new one."""
+    latest = api.get_latest_run()
+    if latest and latest["status"] == "running":
+        return latest
+    waiting = [c for c in api.list_claims() if c["status"] == api.WAITING]
+    return api.start_run(min(limit, len(waiting)) if limit else len(waiting))
+
+
 def run_queue(
     limit: int | None,
     thread_id: str,
     llm: BaseChatModel,
     checkpointer: BaseCheckpointSaver,
 ) -> str:
-    """Work the queue, at most limit claims, and return the run's summary."""
+    """Work the queue, at most limit claims, and return the run's summary.
+
+    It first carries on with claims left in progress. A run that was stopped is
+    continued, with the cap it has left, in place of starting another.
+    """
     graph = build_graph(llm, checkpointer)
-    waiting = [c for c in api.list_claims() if c["status"] == api.WAITING]
-    cap = min(limit, len(waiting)) if limit else len(waiting)
+    for line in carry_on(graph):
+        print(line)
+    started = start_or_continue_run(limit)
+    cap = started["cap"]
     run = RunContext(
-        api.start_run(cap)["run_id"], cap, lambda claim_id: work_claim(claim_id, graph)
+        started["run_id"],
+        cap,
+        lambda claim_id: work_claim(claim_id, graph),
+        list(started["claims"]),
     )
     agent = harness.build_agent(
         llm, QUEUE_TOOLS, api.get_instructions("queue"), RunContext, QUEUE_CALL_LIMIT
     )
     reason = "The queue agent stopped before it finished the run."
     try:
-        for message in harness.stream(
-            agent, f"Work the queue. Your cap is {cap} claims.", run, thread_id
-        ):
+        for message in harness.stream(agent, queue_task(started), run, thread_id):
             for kind, text in steps.steps_from(message):
                 print(f"{kind}: {text}")
     except Exception as error:
         reason = f"The run stopped: {type(error).__name__}: {error}"[:300]
-    finally:
-        if api.get_run(run.run_id)["status"] == "running":
-            api.finish_run(run.run_id, "failed", reason)
+    if api.get_run(run.run_id)["status"] == "running":
+        api.finish_run(run.run_id, "failed", reason)
     finished_run = api.get_run(run.run_id)
     if finished_run["status"] != "finished":
         raise RunFailed(reason)

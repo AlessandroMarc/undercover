@@ -7,8 +7,9 @@
   },
   "scripts": {
     "prepare": "lefthook install && playwright install chromium",
-    "dev": "concurrently -k -n backend,dashboard npm:dev:backend npm:dev:dashboard",
+    "dev": "concurrently -k -n backend,agent,dashboard npm:dev:backend npm:dev:agent npm:dev:dashboard",
     "dev:backend": "node scripts/with-env.mjs uv run -m uvicorn backend.main:app --reload --reload-dir backend",
+    "dev:agent": "node scripts/with-env.mjs uv run -m uvicorn agent.service:app --port 8002 --reload --reload-dir agent",
     "dev:dashboard": "vite dashboard",
     "seed": "node scripts/with-env.mjs uv run -m backend.seed",
     "agent": "uv run -m agent.work",

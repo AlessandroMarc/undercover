@@ -131,4 +131,5 @@ export interface Run {
   started_at: string;
   finished_at: string | null;
   todos: Todo[];
+  claims: string[];
 }

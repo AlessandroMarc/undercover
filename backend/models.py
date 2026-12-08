@@ -192,6 +192,10 @@ class RunEnd(BaseModel):
     summary: str
 
 
+class TakenClaim(BaseModel):
+    claim_id: str
+
+
 class Run(BaseModel):
     run_id: int
     cap: int
@@ -200,6 +204,7 @@ class Run(BaseModel):
     started_at: str
     finished_at: str | None
     todos: list[Todo]
+    claims: list[str]
 
 
 Benefit = Literal[

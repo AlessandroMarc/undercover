@@ -5,9 +5,9 @@ import json
 from fastapi import APIRouter, HTTPException
 from sqlalchemy import Connection, RowMapping, insert, select, update
 
-from backend.common import Db, now
+from backend.common import Db, claim_row, now
 from backend.db import runs
-from backend.models import NewRun, NewTodos, Run, RunEnd
+from backend.models import NewRun, NewTodos, Run, RunEnd, TakenClaim
 
 router = APIRouter()
 
@@ -32,6 +32,7 @@ def build_run(row: RowMapping) -> Run:
         started_at=row["started_at"],
         finished_at=row["finished_at"],
         todos=json.loads(row["todos"]),
+        claims=json.loads(row["claims"]),
     )
 
 
@@ -75,6 +76,17 @@ def update_todos(run_id: int, todos: NewTodos, db: Db) -> Run:
     return change_run(
         db, run_id, todos=json.dumps([todo.model_dump() for todo in todos.todos])
     )
+
+
+@router.post("/api/runs/{run_id}/claims", operation_id="take_claim")
+def take_claim(run_id: int, taken: TakenClaim, db: Db) -> Run:
+    """Record that a running run has taken a claim, once however often it is sent."""
+    row = run_row(db, run_id, running=True)
+    claim_row(db, taken.claim_id)
+    claims = json.loads(row["claims"])
+    if taken.claim_id in claims:
+        return build_run(row)
+    return change_run(db, run_id, claims=json.dumps([*claims, taken.claim_id]))
 
 
 @router.post("/api/runs/{run_id}/finish", operation_id="finish_run")

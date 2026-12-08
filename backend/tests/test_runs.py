@@ -91,3 +91,34 @@ def test_read_steps_are_listed_in_order(client):
         client.post(f"/api/claims/{CLAIM}/steps", json={"kind": kind, "text": kind})
     steps = client.get(f"/api/claims/{CLAIM}/steps").json()
     assert [step["kind"] for step in steps] == ["tool_call", "read"]
+
+
+def test_a_claim_is_taken_by_a_run_once(client):
+    run = client.post("/api/runs", json={"cap": 2}).json()
+    assert run["claims"] == []
+    path = f"/api/runs/{run['run_id']}/claims"
+    assert client.post(path, json={"claim_id": "CLM-1001"}).json()["claims"] == [
+        "CLM-1001"
+    ]
+    again = client.post(path, json={"claim_id": "CLM-1001"}).json()
+    assert again["claims"] == ["CLM-1001"]
+    both = client.post(path, json={"claim_id": "CLM-1002"}).json()
+    assert both["claims"] == ["CLM-1001", "CLM-1002"]
+    assert client.get("/api/runs/latest").json()["claims"] == ["CLM-1001", "CLM-1002"]
+
+
+def test_taking_a_claim_refuses_what_does_not_exist_or_is_over(client):
+    run = client.post("/api/runs", json={"cap": 1}).json()["run_id"]
+    assert (
+        client.post("/api/runs/99/claims", json={"claim_id": "CLM-1001"}).status_code
+        == 404
+    )
+    assert (
+        client.post(
+            f"/api/runs/{run}/claims", json={"claim_id": "CLM-0000"}
+        ).status_code
+        == 404
+    )
+    client.post(f"/api/runs/{run}/finish", json={"status": "finished", "summary": "x"})
+    over = client.post(f"/api/runs/{run}/claims", json={"claim_id": "CLM-1001"})
+    assert over.status_code == 409

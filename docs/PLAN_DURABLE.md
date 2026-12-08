@@ -163,16 +163,16 @@ The agent's second entry point and the run that finishes what was stopped.
 
 Success criteria:
 
-- [ ] `uv run pytest agent -q` passes, with a test for each of these:
-  - [ ] The service: a sign-off on a held claim, posted to the service on a test graph, pays the claim once with the handler and time. A claim that was not signed off, or not `in_progress`, returns 409 and changes nothing. A second post after the payment changes nothing.
-  - [ ] Carrying on: a claim signed off while the agent was away is resumed and paid by the next `run_queue`, before the queue agent runs. A claim stopped partway is finished by it without a new attempt.
-  - [ ] A stopped queue run: a run with a cap of 3, one claim taken and stopped, is continued by the next `run_queue` as the same run, with the to-do list in the task, the claim carried on first, a cap of 2 left for the queue agent, and a finished run at the end with one decision and one payment for each claim.
-  - [ ] Ctrl-C leaves a claim `in_progress`, not failed, and its attempts unchanged.
-- [ ] `uv run pytest backend -q` passes for `take_claim` (a claim is recorded once, an unknown run returns 404, a run that is over returns 409) and the run's claim list.
-- [ ] `npm run dev` starts three processes, the agent service answers on `http://127.0.0.1:8002`, and I stop and start it with `.env` present and absent. With `.env` absent the backend uses SQLite and the service says plainly that it needs `DATABASE_URL`.
-- [ ] A test reads `package.json` and checks that every script that `npm run dev` starts begins with `node`, `uv run` or `vite`, and has none of `&&`, `$` or `=` before its command.
-- [ ] Structure: `service.py` holds routes only and calls `workflows`; the backend does not import the agent and the agent does not import the backend (a test searches for it); there is one function that resumes a claim, used by `carry_on`, the service and the command line.
-- [ ] `npm run check` passes in full.
+- [x] `uv run pytest agent -q` passes, with a test for each of these:
+  - [x] The service: a sign-off on a held claim, posted to the service on a test graph, pays the claim once with the handler and time. A claim that was not signed off, or not `in_progress`, returns 409 and changes nothing. A second post after the payment changes nothing.
+  - [x] Carrying on: a claim signed off while the agent was away is resumed and paid by the next `run_queue`, before the queue agent runs. A claim stopped partway is finished by it without a new attempt.
+  - [x] A stopped queue run: a run with a cap of 3, one claim taken and stopped, is continued by the next `run_queue` as the same run, with the to-do list in the task, the claim carried on first, a cap of 2 left for the queue agent, and a finished run at the end with one decision and one payment for each claim.
+  - [x] Ctrl-C leaves a claim `in_progress`, not failed, and its attempts unchanged.
+- [x] `uv run pytest backend -q` passes for `take_claim` (a claim is recorded once, an unknown run returns 404, a run that is over returns 409) and the run's claim list.
+- [x] `npm run dev` starts three processes, the agent service answers on `http://127.0.0.1:8002`, and I stop and start it with `.env` present and absent. With `.env` absent the backend uses SQLite and the service says plainly that it needs `DATABASE_URL`.
+- [x] A test reads `package.json` and checks that every script that `npm run dev` starts begins with `node`, `uv run` or `vite`, and has none of `&&`, `$` or `=` before its command.
+- [x] Structure: `service.py` holds routes only and calls `workflows`; the backend does not import the agent and the agent does not import the backend (a test searches for it); there is one function that resumes a claim, used by `carry_on`, the service and the command line.
+- [x] `npm run check` passes in full.
 
 ## Phase 7: Documents and the live run
 

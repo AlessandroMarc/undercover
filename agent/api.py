@@ -114,6 +114,10 @@ def start_run(cap: int) -> dict:
     return request("POST", "/api/runs", json={"cap": cap})
 
 
+def take_claim(run_id: int, claim_id: str) -> dict:
+    return request("POST", f"/api/runs/{run_id}/claims", json={"claim_id": claim_id})
+
+
 def get_latest_run() -> dict | None:
     return request("GET", "/api/runs/latest")
 

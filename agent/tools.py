@@ -225,9 +225,10 @@ def work_claim(claim_id: str, runtime: ToolRuntime[RunContext]) -> str:
         return f"Error: your cap of {run.cap} claims is used up. Do not take more."
     if statuses().get(claim_id) != api.WAITING:
         return f"Error: {claim_id} is not waiting."
-    if claim_id not in run.taken:
-        run.taken.append(claim_id)
     try:
+        api.take_claim(run.run_id, claim_id)
+        if claim_id not in run.taken:
+            run.taken.append(claim_id)
         return run.work_claim(claim_id)
     except api.ApiError as error:
         return str(error)

@@ -227,6 +227,7 @@ export const runningRun: Run = {
     { content: "CLM-1003 medical", status: "todo" },
     { content: "CLM-1004 passport", status: "left_for_handler" },
   ],
+  claims: ["CLM-1001", "CLM-1002"],
 };
 
 export const finishedRun: Run = {

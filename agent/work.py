@@ -9,7 +9,7 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 
 from agent import api, harness
 from agent.graph import build_graph
-from agent.workflows import RunFailed, run_queue, work_claim
+from agent.workflows import RunFailed, continue_claim, run_queue, work_claim
 
 
 def positive(text: str) -> int:
@@ -52,7 +52,10 @@ def run(args: argparse.Namespace, llm: BaseChatModel, saver: BaseCheckpointSaver
     for claim_id in args.claim_ids:
         print(f"{claim_id}: working")
         try:
-            print(work_claim(claim_id, graph))
+            if api.get_claim(claim_id)["status"] == api.IN_PROGRESS:
+                print(continue_claim(claim_id, graph))
+            else:
+                print(work_claim(claim_id, graph))
         except api.ApiError as error:
             raise SystemExit(f"{claim_id}: {error.detail}") from error
     if not args.claim_ids:
