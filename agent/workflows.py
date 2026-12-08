@@ -1,121 +1,138 @@
 """Working claims and the queue: the business rules around the agents."""
 
-import json
-from uuid import uuid4
-
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import AIMessage, AnyMessage, ToolMessage
+from langchain_core.messages import HumanMessage
+from langchain_core.runnables import RunnableConfig
+from langgraph.checkpoint.base import BaseCheckpointSaver
+from langgraph.types import Command
 
-from agent import api, harness
-from agent.tools import CLAIM_TOOLS, QUEUE_TOOLS, ClaimContext, RunContext
+from agent import api, harness, steps
+from agent.graph import ClaimGraph, ClaimInput, UndecidedError, build_graph
+from agent.tools import QUEUE_TOOLS, ClaimContext, RunContext
 
-MAX_RESULT_CHARS = 400
 MAX_REASON_CHARS = 100
 QUEUE_CALL_LIMIT = 200
-DOCUMENT_NAMES = {"policy-wording": "Policy wording", "claims-manual": "Claims manual"}
 
 
 class RunFailed(Exception):
     """The run stopped before it finished."""
 
 
-def steps_from(message: AnyMessage) -> list[tuple[str, str]]:
-    """Turn one message of an agent's work into steps for the dashboard."""
-    if isinstance(message, ToolMessage):
-        text = str(message.content)
-        if message.name == "read_section" and not text.startswith("Error"):
-            section = json.loads(text)
-            name = DOCUMENT_NAMES[section["document"]]
-            return [("read", f"{name}, {section['number']}. {section['title']}")]
-        if len(text) > MAX_RESULT_CHARS:
-            text = text[:MAX_RESULT_CHARS] + "..."
-        return [("tool_result", f"{message.name}: {text}")]
-    if not isinstance(message, AIMessage):
-        return []
-    steps: list[tuple[str, str]] = []
-    if message.text:
-        steps.append(("message", str(message.text)))
-    for call in message.tool_calls:
-        arguments = ", ".join(f"{k}={v!r}" for k, v in call["args"].items())
-        steps.append(("tool_call", f"{call['name']}({arguments})"))
-    return steps
+def thread_id(claim: dict) -> str:
+    """The graph's thread for a claim's current attempt, such as CLM-1002-1."""
+    return f"{claim['claim_id']}-{claim['attempts']}"
 
 
-def run_claim(claim_id: str, thread_id: str, llm: BaseChatModel | None = None) -> str:
-    """Run a fresh claim agent on a started claim, recording its steps."""
-    agent = harness.build_agent(
-        llm or harness.model(),
-        CLAIM_TOOLS,
-        api.get_instructions("claim"),
-        ClaimContext,
-    )
-    reply = ""
-    with harness.traced(thread_id, claim_id=claim_id) as trace:
-        for message in harness.stream(
-            agent, f"Claim {claim_id}", ClaimContext(claim_id), thread_id, trace
-        ):
-            for kind, text in steps_from(message):
-                api.add_step(claim_id, kind, text)
-            if isinstance(message, AIMessage):
-                reply = str(message.text)
-    return reply
+def first_task(claim_id: str) -> ClaimInput:
+    """What the graph starts with: the claim to work, and no model calls yet."""
+    return ClaimInput(messages=[HumanMessage(f"Claim {claim_id}")], model_calls=0)
+
+
+def settings(claim: dict) -> RunnableConfig:
+    return {"configurable": {"thread_id": thread_id(claim)}}
+
+
+def run_graph(
+    claim: dict, graph: ClaimGraph, start: ClaimInput | Command | None
+) -> None:
+    """Run the claim's graph on its thread, traced as one session."""
+    with harness.traced(thread_id(claim), claim_id=claim["claim_id"]) as trace:
+        graph.invoke(
+            start,
+            config={**settings(claim), **trace},
+            context=ClaimContext(claim["claim_id"]),
+            durability="sync",
+        )
 
 
 def report(claim: dict) -> str:
-    """One line on a decided claim: the decision, the payout and where it waits."""
+    """One line on a claim: the decision, the payout and what it waits for."""
     decision = claim["decision"]
     line = f"{claim['claim_id']}: {decision['decision']}"
     if decision["decision"] == "approve":
         line += f", payout ${decision['payout']:,.2f}"
     if claim["status"] == api.AWAITING_SIGNOFF:
         line += ", waiting for sign-off"
+    elif claim["status"] == api.IN_PROGRESS:
+        line += ", payment not made yet"
     return line
 
 
-def work_claim(claim_id: str, llm: BaseChatModel | None = None) -> str:
-    """Work one claim and return a one-line report, putting right what goes wrong.
+def put_right(claim_id: str, graph: ClaimGraph, error: Exception) -> str:
+    """Handle a failed run: with no decision the claim goes back in the queue."""
+    reason = f"{type(error).__name__}: {error}"[:MAX_REASON_CHARS]
+    claim = api.get_claim(claim_id)
+    if claim["decision"] is not None:
+        return f"{claim_id}: stopped by an error after its decision ({reason})"
+    graph.checkpointer.delete_thread(thread_id(claim))  # type: ignore[union-attr]
+    failed = api.fail_claim(claim_id, reason)
+    if failed["status"] == api.NEEDS_HANDLER:
+        return f"{claim_id}: failed twice ({reason}), left for a handler"
+    return f"{claim_id}: failed ({reason}), back in the queue"
 
-    A claim with no decision afterwards goes back in the queue, or to a handler on
-    its second failure. A claim that was decided is never run again, and an approval
-    of $1,000 or less that was not paid yet is paid once.
+
+def work_claim(claim_id: str, graph: ClaimGraph) -> str:
+    """Start a claim and run the claim agent on it, returning a one-line report.
+
+    An error before a decision puts the claim back in the queue on a new thread, or
+    with a handler on its second failure. An error after the decision leaves it in
+    progress, to be carried on. A stop that is not an error leaves it as it is.
     """
-    api.start_claim(claim_id)
-    reason = "the agent finished without a decision"
+    claim = api.start_claim(claim_id)
     try:
-        run_claim(claim_id, f"{claim_id}-{uuid4().hex[:8]}", llm)
+        run_graph(claim, graph, first_task(claim_id))
     except Exception as error:  # one bad claim must not stop the run
-        reason = f"{type(error).__name__}: {error}"[:MAX_REASON_CHARS]
+        return put_right(claim_id, graph, error)
+    return finished(claim_id, graph)
+
+
+def finished(claim_id: str, graph: ClaimGraph) -> str:
+    """Report on a claim after its graph stopped, with or without a decision."""
     claim = api.get_claim(claim_id)
     if claim["decision"] is None:
-        failed = api.fail_claim(claim_id, reason)
-        if failed["status"] == api.NEEDS_HANDLER:
-            return f"{claim_id}: failed twice ({reason}), left for a handler"
-        return f"{claim_id}: failed ({reason}), back in the queue"
-    decision = claim["decision"]
-    unpaid = claim["status"] == api.IN_PROGRESS and claim["payment"] is None
-    if decision["decision"] == "approve" and unpaid:
-        api.pay_claim(claim_id, decision["payout"])
-        api.add_step(claim_id, "message", "Payment made after the agent's run.")
+        return put_right(
+            claim_id, graph, UndecidedError("the agent finished without a decision")
+        )
     return report(claim)
 
 
-def release_stuck(claim_ids: list[str]) -> None:
-    """Send any of these claims still in progress back to the queue."""
-    current = {claim["claim_id"]: claim["status"] for claim in api.list_claims()}
-    for claim_id in claim_ids:
-        if current[claim_id] == api.IN_PROGRESS:
-            api.fail_claim(claim_id, "the run ended while it was in progress")
+def continue_claim(claim_id: str, graph: ClaimGraph) -> str:
+    """Carry on with a claim in progress from where its thread stopped.
+
+    A thread waiting at the approval is resumed once the claim has a sign-off, one
+    stopped partway carries on from its last step, and a claim with no thread yet
+    runs from the start. A claim that is finished or still waiting is left alone.
+    """
+    claim = api.get_claim(claim_id)
+    state = graph.get_state(settings(claim))
+    try:
+        if not state.created_at:
+            run_graph(claim, graph, first_task(claim_id))
+        elif state.next == ("approval",):
+            sign_off = claim["sign_off"]
+            if sign_off is None:
+                return report(claim)
+            handler = sign_off["handler_name"]
+            run_graph(claim, graph, Command(resume={"handler": handler}))
+        elif state.next:
+            run_graph(claim, graph, None)
+    except Exception as error:
+        return put_right(claim_id, graph, error)
+    return finished(claim_id, graph)
 
 
 def run_queue(
-    limit: int | None, thread_id: str, llm: BaseChatModel | None = None
+    limit: int | None,
+    thread_id: str,
+    llm: BaseChatModel,
+    checkpointer: BaseCheckpointSaver,
 ) -> str:
     """Work the queue, at most limit claims, and return the run's summary."""
-    llm = llm or harness.model()
+    graph = build_graph(llm, checkpointer)
     waiting = [c for c in api.list_claims() if c["status"] == api.WAITING]
     cap = min(limit, len(waiting)) if limit else len(waiting)
     run = RunContext(
-        api.start_run(cap)["run_id"], cap, lambda claim_id: work_claim(claim_id, llm)
+        api.start_run(cap)["run_id"], cap, lambda claim_id: work_claim(claim_id, graph)
     )
     agent = harness.build_agent(
         llm, QUEUE_TOOLS, api.get_instructions("queue"), RunContext, QUEUE_CALL_LIMIT
@@ -125,15 +142,14 @@ def run_queue(
         for message in harness.stream(
             agent, f"Work the queue. Your cap is {cap} claims.", run, thread_id
         ):
-            for kind, text in steps_from(message):
+            for kind, text in steps.steps_from(message):
                 print(f"{kind}: {text}")
     except Exception as error:
         reason = f"The run stopped: {type(error).__name__}: {error}"[:300]
     finally:
-        release_stuck(run.taken)
         if api.get_run(run.run_id)["status"] == "running":
             api.finish_run(run.run_id, "failed", reason)
-    finished = api.get_run(run.run_id)
-    if finished["status"] != "finished":
+    finished_run = api.get_run(run.run_id)
+    if finished_run["status"] != "finished":
         raise RunFailed(reason)
-    return finished["summary"]
+    return finished_run["summary"]

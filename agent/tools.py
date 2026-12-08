@@ -173,12 +173,6 @@ def decide_claim(
     )
 
 
-@tool
-def pay_claim(amount: float, runtime: ToolRuntime[ClaimContext]) -> str:
-    """Pay your approved claim its payout. Payouts over $1,000 wait for sign-off."""
-    return reply(api.pay_claim, runtime.context.claim_id, amount)
-
-
 CLAIM_TOOLS = [
     get_claim,
     get_policy,
@@ -189,7 +183,6 @@ CLAIM_TOOLS = [
     read_section,
     calculate_payout,
     decide_claim,
-    pay_claim,
 ]
 
 
@@ -200,9 +193,9 @@ def statuses() -> dict[str, str]:
 def missed_claims(run: RunContext) -> str:
     """Say what the run has missed, or return nothing if it may finish."""
     current = statuses()
-    back = [c for c in run.taken if current[c] in (api.WAITING, api.IN_PROGRESS)]
+    back = [c for c in run.taken if current[c] == api.WAITING]
     if back:
-        return f"{', '.join(back)} still waiting or in progress. Work them first."
+        return f"{', '.join(back)} still waiting. Work them first."
     others = [c for c, s in current.items() if s == api.WAITING and c not in run.taken]
     if len(run.taken) < run.cap and others:
         return (

@@ -10,10 +10,14 @@ from langchain.agents import create_agent
 from langchain.agents.middleware import ModelCallLimitMiddleware, ModelRetryMiddleware
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AnyMessage
+from langchain_core.runnables import Runnable, RunnableConfig
 from langchain_core.tools import BaseTool
 from langchain_openai import ChatOpenAI
 from langfuse import get_client, propagate_attributes
 from langfuse.langchain import CallbackHandler
+from langgraph.checkpoint.postgres import PostgresSaver
+from psycopg.rows import dict_row
+from psycopg_pool import ConnectionPool
 from pydantic import SecretStr
 
 load_dotenv(override=True)
@@ -23,6 +27,8 @@ DEFAULT_MODEL = "deepseek/deepseek-v4.1-flash"
 MODEL_RETRIES = 2
 RETRY_DELAY = 1.0
 CALL_LIMIT = 30
+POOL_SIZE = 3
+SCHEMA = "undercover"
 
 
 def model() -> ChatOpenAI:
@@ -34,6 +40,40 @@ def model() -> ChatOpenAI:
         api_key=SecretStr(os.environ["OPENROUTER_API_KEY"]),
         reasoning_effort=None if name else "low",
     )
+
+
+def retrying(model: Runnable) -> Runnable:
+    """Retry a failed model call, as the retry middleware does for the queue agent."""
+    return model.with_retry(
+        stop_after_attempt=MODEL_RETRIES + 1,
+        exponential_jitter_params={"initial": RETRY_DELAY},
+    )
+
+
+class MissingDatabaseError(RuntimeError):
+    """The claim agent has nowhere to save its progress."""
+
+
+@contextmanager
+def checkpointer() -> Iterator[PostgresSaver]:
+    """Open the checkpointer on Supabase, in a small pool of connections."""
+    url = os.environ.get("DATABASE_URL")
+    if not url:
+        raise MissingDatabaseError(
+            "The claim agent keeps its progress in Supabase. Put DATABASE_URL in .env."
+        )
+    options = {
+        "autocommit": True,
+        "prepare_threshold": 0,
+        "row_factory": dict_row,
+        "options": f"-c search_path={SCHEMA}",
+    }
+    with ConnectionPool(url, min_size=1, max_size=POOL_SIZE, kwargs=options) as pool:
+        with pool.connection() as conn:
+            conn.execute(f"CREATE SCHEMA IF NOT EXISTS {SCHEMA}")
+        saver = PostgresSaver(pool)  # type: ignore[arg-type]
+        saver.setup()
+        yield saver
 
 
 def middleware(call_limit: int | None):
@@ -65,17 +105,17 @@ def build_agent(
 
 
 @contextmanager
-def traced(session_id: str, **metadata: str) -> Iterator[dict[str, Any]]:
+def traced(session_id: str, **metadata: str) -> Iterator[RunnableConfig]:
     """Trace what runs inside in one Langfuse session, if it is set up.
 
     Gives the config to run with. A run inside another agent's tool needs the
     session set this way, as it is not the root of its trace.
     """
     if not os.getenv("LANGFUSE_PUBLIC_KEY"):
-        yield {}
+        yield RunnableConfig()
         return
     with propagate_attributes(session_id=session_id, metadata=metadata):
-        yield {"callbacks": [CallbackHandler()]}
+        yield RunnableConfig(callbacks=[CallbackHandler()])
 
 
 def flush_traces() -> None:
@@ -84,13 +124,11 @@ def flush_traces() -> None:
         get_client().flush()
 
 
-def stream(
-    agent, task: str, context: Any, thread_id: str, trace: dict[str, Any] | None = None
-) -> Iterator[AnyMessage]:
+def stream(agent, task: str, context: Any, thread_id: str) -> Iterator[AnyMessage]:
     """Run the agent on a task and yield each message it and its tools produce."""
     updates = agent.stream(
         {"messages": [{"role": "user", "content": task}]},
-        config={"configurable": {"thread_id": thread_id}, **(trace or {})},
+        config={"configurable": {"thread_id": thread_id}},
         context=context,
         stream_mode="updates",
     )

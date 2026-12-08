@@ -136,20 +136,20 @@ The agent. A claim can pause for a sign-off and carry on after a stop, in one pr
 
 Success criteria:
 
-- [ ] `uv run pytest agent -q` passes on the stub model and the in-memory checkpointer, with no network, and each of these has a test:
-  - [ ] Under the limit: the graph decides, pays and ends with the claim `decided`, one payment, and steps for each node's work.
-  - [ ] Over the limit: the graph stops at the approval, the claim is `awaiting_signoff`, no payment exists, `get_state(...).next` is `approval`, and the interrupt holds the claim and the payout.
-  - [ ] Sign-off: after the backend's sign-off, `continue_claim` resumes the same thread, the claim is paid once with the handler and time on the payment, and the stub model is not called again.
-  - [ ] Stopped partway: a stub that raises a `BaseException` after the first tool call, then a new graph on the same checkpointer and `continue_claim`, ends with the same thread, `attempts` still 1, and one decision, and the model replies after the stop are the ones that were left.
-  - [ ] Stopped between recording the decision and the checkpoint: the tools node runs again, `decide_claim` repeats, and there is still one decision.
-  - [ ] A claim that fails with an error: the claim goes back to `waiting` with `attempts` 1, its thread is deleted, and the next `work_claim` runs a new thread, `CLM-...-2`. After a second failure it is `needs_handler`.
-  - [ ] An error after the decision: the claim stays `in_progress`, keeps its thread and its decision, and `continue_claim` finishes it without a second decision.
-  - [ ] The model call limit: the 31st call raises and the claim fails. A transient error from the model is retried, with the delay set to zero in the test.
-  - [ ] A model that ends without a decision fails the claim. A decline and a refer end at `check` with no payment.
-- [ ] The claim agent has no `pay_claim` tool, no tool takes a claim id from the model, and `graph.py` contains no number or comparison with the limit (a test searches for `1000`, `limit` and `payout >`).
-- [ ] Live, on Supabase after reseeding: `npm run agent -- CLM-1001` works one claim under the limit on `deepseek/deepseek-v4.1-flash`, `undercover.checkpoints` has rows for thread `CLM-1001-1`, and the claim is `decided` with one payment.
-- [ ] Structure: `graph.py` imports `tools`, `api` and `steps` and nothing from `workflows`; `workflows.py` imports `graph`, `harness` and `api`; `harness.py` imports nothing from the agent; no module but `api.py` has a URL or an `httpx` call; no second place builds a thread id (one function).
-- [ ] `npm run check:python` passes.
+- [x] `uv run pytest agent -q` passes on the stub model and the in-memory checkpointer, with no network, and each of these has a test:
+  - [x] Under the limit: the graph decides, pays and ends with the claim `decided`, one payment, and steps for each node's work.
+  - [x] Over the limit: the graph stops at the approval, the claim is `awaiting_signoff`, no payment exists, `get_state(...).next` is `approval`, and the interrupt holds the claim and the payout.
+  - [x] Sign-off: after the backend's sign-off, `continue_claim` resumes the same thread, the claim is paid once with the handler and time on the payment, and the stub model is not called again.
+  - [x] Stopped partway: a stub that raises a `BaseException` after the first tool call, then a new graph on the same checkpointer and `continue_claim`, ends with the same thread, `attempts` still 1, and one decision, and the model replies after the stop are the ones that were left.
+  - [x] Stopped between recording the decision and the checkpoint: the tools node runs again, `decide_claim` repeats, and there is still one decision.
+  - [x] A claim that fails with an error: the claim goes back to `waiting` with `attempts` 1, its thread is deleted, and the next `work_claim` runs a new thread, `CLM-...-2`. After a second failure it is `needs_handler`.
+  - [x] An error after the decision: the claim stays `in_progress`, keeps its thread and its decision, and `continue_claim` finishes it without a second decision.
+  - [x] The model call limit: the 31st call raises and the claim fails. A transient error from the model is retried, with the delay set to zero in the test.
+  - [x] A model that ends without a decision fails the claim. A decline and a refer end at `check` with no payment.
+- [x] The claim agent has no `pay_claim` tool, no tool takes a claim id from the model, and `graph.py` contains no number or comparison with the limit (a test searches for `1000`, `limit` and `payout >`).
+- [x] Live, on Supabase after reseeding: `npm run agent -- CLM-1001` works one claim under the limit on `deepseek/deepseek-v4.1-flash`, `undercover.checkpoints` has rows for thread `CLM-1001-1`, and the claim is `decided` with one payment.
+- [x] Structure: `graph.py` imports `tools`, `api` and `steps` and nothing from `workflows`; `workflows.py` imports `graph`, `harness` and `api`; `harness.py` imports nothing from the agent; no module but `api.py` has a URL or an `httpx` call; no second place builds a thread id (one function).
+- [x] `npm run check:python` passes.
 
 ## Phase 6: The agent's service and carrying on
 

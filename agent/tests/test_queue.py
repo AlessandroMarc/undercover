@@ -37,7 +37,7 @@ def statuses(backend):
     return [claim["status"] for claim in backend.get("/api/claims").json()]
 
 
-def test_the_run_keeps_a_todo_list_and_a_summary(backend):
+def test_the_run_keeps_a_todo_list_and_a_summary(backend, saver):
     llm = stub(
         calls(("list_waiting_claims", {})),
         calls(todos(("CLM-1001 trip delay", "todo"))),
@@ -48,7 +48,7 @@ def test_the_run_keeps_a_todo_list_and_a_summary(backend):
         finish("One claim declined."),
         AIMessage(content="Finished."),
     )
-    assert run_queue(1, "thread", llm) == "One claim declined."
+    assert run_queue(1, "thread", llm, saver) == "One claim declined."
     run = backend.get("/api/runs/latest").json()
     assert run["status"] == "finished"
     assert run["cap"] == 1
@@ -57,7 +57,7 @@ def test_the_run_keeps_a_todo_list_and_a_summary(backend):
     assert statuses(backend).count("waiting") == 24
 
 
-def test_the_cap_stops_a_third_claim(backend, capsys):
+def test_the_cap_stops_a_third_claim(backend, capsys, saver):
     llm = stub(
         take("CLM-1001"),
         *declined("CLM-1001"),
@@ -67,13 +67,13 @@ def test_the_cap_stops_a_third_claim(backend, capsys):
         finish(),
         AIMessage(content="Finished."),
     )
-    run_queue(2, "thread", llm)
+    run_queue(2, "thread", llm, saver)
     assert "Error: your cap of 2 claims is used up" in capsys.readouterr().out
     assert status(backend, "CLM-1003") == "waiting"
     assert statuses(backend).count("waiting") == 23
 
 
-def test_a_failed_claim_goes_back_and_is_tried_again(backend, capsys):
+def test_a_failed_claim_goes_back_and_is_tried_again(backend, capsys, saver):
     llm = stub(
         take("CLM-1001"),
         *[TimeoutError("slow")] * 3,
@@ -85,7 +85,7 @@ def test_a_failed_claim_goes_back_and_is_tried_again(backend, capsys):
         finish(),
         AIMessage(content="Finished."),
     )
-    run_queue(2, "thread", llm)
+    run_queue(2, "thread", llm, saver)
     out = capsys.readouterr().out
     assert "back in the queue" in out
     assert "Not finished. CLM-1001 still waiting" in out
@@ -94,7 +94,9 @@ def test_a_failed_claim_goes_back_and_is_tried_again(backend, capsys):
     assert backend.get("/api/runs/latest").json()["status"] == "finished"
 
 
-def test_a_claim_that_fails_twice_is_left_for_a_handler_and_the_run_goes_on(backend):
+def test_a_claim_that_fails_twice_is_left_for_a_handler_and_the_run_goes_on(
+    backend, saver
+):
     llm = stub(
         take("CLM-1001"),
         *[TimeoutError("slow")] * 3,
@@ -106,7 +108,7 @@ def test_a_claim_that_fails_twice_is_left_for_a_handler_and_the_run_goes_on(back
         finish(),
         AIMessage(content="Finished."),
     )
-    run_queue(2, "thread", llm)
+    run_queue(2, "thread", llm, saver)
     assert status(backend, "CLM-1001") == "needs_handler"
     assert status(backend, "CLM-1002") == "decided"
     run = backend.get("/api/runs/latest").json()
@@ -114,7 +116,7 @@ def test_a_claim_that_fails_twice_is_left_for_a_handler_and_the_run_goes_on(back
     assert run["todos"][0]["status"] == "left_for_handler"
 
 
-def test_finishing_is_refused_while_the_cap_is_unused(backend, capsys):
+def test_finishing_is_refused_while_the_cap_is_unused(backend, capsys, saver):
     llm = stub(
         take("CLM-1001"),
         *declined("CLM-1001"),
@@ -124,12 +126,12 @@ def test_finishing_is_refused_while_the_cap_is_unused(backend, capsys):
         finish(),
         AIMessage(content="Finished."),
     )
-    run_queue(2, "thread", llm)
+    run_queue(2, "thread", llm, saver)
     assert "You have taken 1 of your 2 claims" in capsys.readouterr().out
     assert status(backend, "CLM-1002") == "decided"
 
 
-def test_a_run_judges_its_own_outcome_when_another_run_starts(backend):
+def test_a_run_judges_its_own_outcome_when_another_run_starts(backend, saver):
     def another_run_fails(claim_id, llm):
         backend.post(f"/api/claims/{claim_id}/start")
         backend.post(
@@ -150,27 +152,30 @@ def test_a_run_judges_its_own_outcome_when_another_run_starts(backend):
     llm = stub(take("CLM-1001"), finish("Done."), AIMessage(content="."))
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(workflows, "work_claim", another_run_fails)
-        assert run_queue(1, "thread", llm) == "Done."
+        assert run_queue(1, "thread", llm, saver) == "Done."
 
 
-def test_with_no_limit_the_cap_is_every_waiting_claim(backend):
+def test_with_no_limit_the_cap_is_every_waiting_claim(backend, saver):
     with pytest.raises(RunFailed, match="before it finished"):
-        run_queue(None, "thread", stub(AIMessage(content="Nothing to do.")))
+        run_queue(None, "thread", stub(AIMessage(content="Nothing to do.")), saver)
     run = backend.get("/api/runs/latest").json()
     assert run["cap"] == 25
     assert run["status"] == "failed"
     assert "before it finished" in run["summary"]
 
 
-def test_a_run_that_breaks_leaves_no_claim_in_progress(backend, monkeypatch):
+def test_a_run_that_breaks_leaves_its_claim_to_be_carried_on(
+    backend, monkeypatch, saver
+):
     def break_after_starting(claim_id, llm):
         backend.post(f"/api/claims/{claim_id}/start")
         raise RuntimeError("boom")
 
     monkeypatch.setattr(workflows, "work_claim", break_after_starting)
     with pytest.raises(RunFailed, match="RuntimeError: boom"):
-        run_queue(1, "thread", stub(take("CLM-1001")))
-    assert status(backend, "CLM-1001") == "waiting"
+        run_queue(1, "thread", stub(take("CLM-1001")), saver)
+    assert status(backend, "CLM-1001") == "in_progress"
+    assert backend.get("/api/claims/CLM-1001").json()["attempts"] == 1
     assert backend.get("/api/runs/latest").json()["status"] == "failed"
 
 
@@ -191,36 +196,36 @@ def test_the_queue_agent_cannot_decide_or_pay():
     assert names == {"list_waiting_claims", "work_claim", "write_todos", "finish_run"}
 
 
-def test_work_runs_the_given_claims(backend, capsys):
+def test_work_runs_the_given_claims(backend, capsys, saver):
     llm = stub(*declined("CLM-1001"), *declined("CLM-1002"))
-    work.main(["CLM-1001", "CLM-1002"], llm)
+    work.main(["CLM-1001", "CLM-1002"], llm, saver)
     assert "CLM-1002: decline" in capsys.readouterr().out
     assert status(backend, "CLM-1001") == "decided"
     assert backend.get("/api/runs/latest").json() is None
 
 
-def test_work_runs_the_queue_with_a_limit(backend, capsys):
+def test_work_runs_the_queue_with_a_limit(backend, capsys, saver):
     llm = stub(
         take("CLM-1001"), *declined("CLM-1001"), finish("Done."), AIMessage(content=".")
     )
-    work.main(["--limit", "1"], llm)
+    work.main(["--limit", "1"], llm, saver)
     assert capsys.readouterr().out.strip().endswith("Done.")
 
 
-def test_work_stops_on_an_unknown_claim():
+def test_work_stops_on_an_unknown_claim(saver):
     with pytest.raises(SystemExit, match="CLM-0000: CLM-0000 not found"):
-        work.main(["CLM-0000"], stub())
+        work.main(["CLM-0000"], stub(), saver)
 
 
-def test_work_stops_when_the_run_fails(backend):
+def test_work_stops_when_the_run_fails(backend, saver):
     with pytest.raises(SystemExit, match="before it finished"):
-        work.main([], stub(AIMessage(content="Nothing.")))
+        work.main([], stub(AIMessage(content="Nothing.")), saver)
 
 
 @pytest.mark.parametrize(
     "argv", [["--limit", "0"], ["--limit", "-2"], ["CLM-1001", "--limit", "2"]]
 )
-def test_work_refuses_a_bad_limit(argv):
+def test_work_refuses_a_bad_limit(argv, saver):
     with pytest.raises(SystemExit) as stop:
-        work.main(argv, stub())
+        work.main(argv, stub(), saver)
     assert stop.value.code == 2

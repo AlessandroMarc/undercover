@@ -1,7 +1,9 @@
 import pytest
 from fastapi.testclient import TestClient
+from langgraph.checkpoint.memory import InMemorySaver
 
 from agent import api
+from agent.graph import build_graph
 from backend.main import app
 
 
@@ -16,3 +18,15 @@ def backend_in_process(tmp_path, monkeypatch):
 def backend():
     with TestClient(app) as client:
         yield client
+
+
+@pytest.fixture
+def saver():
+    """The graph's checkpointer, in memory so the tests need no database."""
+    return InMemorySaver()
+
+
+@pytest.fixture
+def graph_for(saver):
+    """Build a claim graph on a stub model, sharing the test's checkpointer."""
+    return lambda llm: build_graph(llm, saver)

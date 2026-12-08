@@ -15,13 +15,15 @@ class StubModel(GenericFakeChatModel):
     """A chat model that gives scripted replies, or raises a scripted error."""
 
     messages: Iterator[Any]  # type: ignore[assignment]
+    inputs: list[Any] = []
 
     def bind_tools(self, tools, **kwargs):
         return self
 
     def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+        self.inputs.append(messages)
         reply = next(self.messages)
-        if isinstance(reply, Exception):
+        if isinstance(reply, BaseException):
             raise reply
         return ChatResult(generations=[ChatGeneration(message=reply)])
 
@@ -36,7 +38,7 @@ def calls(*tool_calls: tuple[str, dict]) -> AIMessage:
     )
 
 
-def stub(*replies: AIMessage | Exception) -> StubModel:
+def stub(*replies: AIMessage | BaseException) -> StubModel:
     return StubModel(messages=iter(replies))
 
 

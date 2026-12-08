@@ -5,8 +5,10 @@ import sys
 from uuid import uuid4
 
 from langchain_core.language_models import BaseChatModel
+from langgraph.checkpoint.base import BaseCheckpointSaver
 
 from agent import api, harness
+from agent.graph import build_graph
 from agent.workflows import RunFailed, run_queue, work_claim
 
 
@@ -27,26 +29,35 @@ def parse(argv: list[str]) -> argparse.Namespace:
     return args
 
 
-def main(argv: list[str], llm: BaseChatModel | None = None) -> None:
+def main(
+    argv: list[str],
+    llm: BaseChatModel | None = None,
+    saver: BaseCheckpointSaver | None = None,
+) -> None:
     """Work the named claims, or the whole queue with the queue agent."""
     args = parse(argv)
     try:
-        run(args, llm)
+        if saver:
+            run(args, llm or harness.model(), saver)
+        else:
+            with harness.checkpointer() as opened:
+                run(args, llm or harness.model(), opened)
     finally:
         harness.flush_traces()
 
 
-def run(args: argparse.Namespace, llm: BaseChatModel | None) -> None:
+def run(args: argparse.Namespace, llm: BaseChatModel, saver: BaseCheckpointSaver):
     """Work the claims or the queue that the command line asked for."""
+    graph = build_graph(llm, saver)
     for claim_id in args.claim_ids:
         print(f"{claim_id}: working")
         try:
-            print(work_claim(claim_id, llm))
+            print(work_claim(claim_id, graph))
         except api.ApiError as error:
             raise SystemExit(f"{claim_id}: {error.detail}") from error
     if not args.claim_ids:
         try:
-            print(run_queue(args.limit, f"queue-{uuid4().hex[:8]}", llm))
+            print(run_queue(args.limit, f"queue-{uuid4().hex[:8]}", llm, saver))
         except RunFailed as error:
             raise SystemExit(str(error)) from error
 
